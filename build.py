@@ -16,7 +16,8 @@ import openpyxl
 
 HERE = Path(__file__).parent
 XLSX = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "data" / "positions.xlsx"
-SPEED_KN = 12.0  # assumed speed when a departure/arrival time is missing
+SPEED_KN = 12.0
+INTERNAL_FILE = "novum-fleet-tracker-internal.html"   # gitignored: holds commercial cargo data  # assumed speed when a departure/arrival time is missing
 
 # ----------------------------------------------------------------------------- ports
 # lat, lon. Dongying is east of the antimeridian; it is stored "unwrapped" (lon - 360)
@@ -331,6 +332,31 @@ def read_signal_positions():
     return files[-1].name, out
 
 
+def read_ops():
+    """Cargo lines from the latest operations update email (data/ops_*.json, made by tools/ops_from_msg.py)."""
+    files = sorted((HERE / "data").glob("ops_*.json"))
+    if not files:
+        return None, []
+    d = json.loads(files[-1].read_text())
+    clean = lambda v: "" if str(v or "").strip() in ("/", "-") else str(v or "").strip()
+    rows = []
+    for r in d.get("rows", []):
+        g = lambda k: clean(r.get(k))
+        rows.append(dict(operator=g("OPERATOR"), vessel=g("VESSEL / BARGES"), ref=g("REF"), product=g("PRODUCT"),
+                         buy=g("BUY"), loadport=g("LOADPORT"), qty=g("QTY (BBLS)"), loading_window=g("LOADING WINDOW"),
+                         nor_load=g("NOR"), bl=g("B/L"), sale=g("SALE"), disport=g("DISPORT"),
+                         delivery_window=g("DELIVERY WINDOW"), nor_disch=g("NOR 2"), cod=g("COD / PUMP DATE"),
+                         dem=g("DEM RATE"), credit=g("CREDIT STATUS"), update=g("OPS UPDATE")))
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", files[-1].name)
+    print(f"Operations update: {d.get('subject')} ({len(rows)} cargo lines)")
+    return dict(subject=d.get("subject"), date=m[1] if m else None), rows
+
+
+def vessel_key(name):   # "MONARCA I" and "Monarca 1" are the same ship
+    k = norm(name)
+    return re.sub(r"I$", "1", k) if re.search(r"[A-Z]I$", k) and not k.endswith("II") else k
+
+
 def parse_charter_date(s):
     """'Nov 10 '26/ 1400LT; 1900Z' -> '2026-11-10'"""
     if not isinstance(s, str):
@@ -348,6 +374,7 @@ def parse_charter_date(s):
 def build():
     report_date, vessels, sire, charter = read_workbook()
     sig_file, sig = read_signal_positions()
+    ops_src, ops = read_ops()
     rd = report_date.date() if isinstance(report_date, dt.datetime) else dt.date.fromisoformat(REPORT_DATE)
     print(f"Report date {rd}; {len(vessels)} vessels in workbook")
     out = []
@@ -387,15 +414,23 @@ def build():
             region=dict(zip(("label", "lat", "lon", "km"), sched["region"])) if sched.get("region") else None,
             window=sched.get("window"),
             signal=sig.get(v["key"], []),
+            cargo=[o for o in ops if vessel_key(o["vessel"]) == vessel_key(v["name"])],
             charter=dict(delivery=c.get("delivery"), earliest=parse_charter_date(c.get("earliest")),
                          latest=parse_charter_date(c.get("latest")),
                          earliest_raw=c.get("earliest"), latest_raw=c.get("latest")) if c else None))
-    data = dict(report_date=rd.isoformat(), speed_kn=SPEED_KN, source=XLSX.name, notes=NOTES, signal_file=sig_file,
+    data = dict(report_date=rd.isoformat(), speed_kn=SPEED_KN, source=XLSX.name, notes=NOTES, signal_file=sig_file, ops_source=ops_src, ops=ops,
                 generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vessels=out)
-    html = (HERE / "template.html").read_text()
-    html = html.replace("/*__DATA__*/null", json.dumps(data, separators=(",", ":"), default=str))
-    (HERE / "fleet_map.html").write_text(html)
-    print(f"Wrote {HERE / 'fleet_map.html'} ({len(html) // 1024} KB)")
+    tpl = (HERE / "template.html").read_text()
+    def write(name, d):
+        html = tpl.replace("/*__DATA__*/null", json.dumps(d, separators=(",", ":"), default=str))
+        (HERE / name).write_text(html)
+        print(f"Wrote {name} ({len(html) // 1024} KB)")
+    # Internal version: everything, including cargo lines (counterparties, credit status). Never committed.
+    write(INTERNAL_FILE, data)
+    # Public version (index.html / fleet_map.html, published by GitHub Pages): no cargo data.
+    public = dict(data, ops=[], ops_source=None, vessels=[dict(v, cargo=[]) for v in data["vessels"]])
+    write("fleet_map.html", public)
+    write("index.html", public)
 
 
 if __name__ == "__main__":

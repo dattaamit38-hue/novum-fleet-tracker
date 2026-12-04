@@ -265,6 +265,22 @@ table.t tr:hover td { background: var(--panel-2); }
 .wxmap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 @media (max-width: 820px) { .wx { grid-template-columns: 1fr; height: auto; } .wxside { border-right: 0; border-bottom: 1px solid var(--line); } .wxmap { height: 70vh; } #wxMapHost > #mapWrap { display: block; } #wxMapHost #map { height: 100%; } }
 
+/* cargo */
+.cargo { border-top: 1px solid var(--line-2); padding: 8px 12px 10px; background: var(--panel); }
+.cargo .ch { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.cargo .ch b { font-weight: 600; }
+.cargo .ch .ref { font-family: var(--mono); font-size: 11px; color: var(--fg-2); }
+.cargo dl { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 10px; margin: 0; font-size: 12.5px; }
+.cargo dt { color: var(--fg-2); } .cargo dd { margin: 0; overflow-wrap: anywhere; }
+.cargo details { margin-top: 6px; font-size: 12px; color: var(--fg-2); }
+.cargo details summary { cursor: pointer; color: var(--accent); }
+.cargo details pre { white-space: pre-wrap; font: inherit; margin: 4px 0 0; }
+.cr { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: var(--line-2); color: var(--fg-2); white-space: nowrap; }
+.cr.ok { background: var(--ok-soft); color: var(--ok); } .cr.tbc { background: var(--warn-soft); color: var(--warn); } .cr.bad { background: var(--crit-soft); color: var(--crit); }
+table.t td.up { min-width: 260px; max-width: 420px; font-size: 12px; color: var(--fg-2); white-space: pre-line; }
+table.t tr.mine td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-width: 820px) { .cargo dl { grid-template-columns: max-content 1fr; } }
+
 /* modal */
 dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); padding: 0; width: min(640px, calc(100vw - 32px)); box-shadow: var(--shadow); }
 dialog::backdrop { background: rgba(10,15,25,.45); }
@@ -320,6 +336,7 @@ dialog p { margin: 0 0 12px; color: var(--fg-2); font-size: 13px; }
     <button role="tab" aria-selected="true" data-view="live">Live view</button>
     <button role="tab" aria-selected="false" data-view="sched">Fleet schedule</button>
     <button role="tab" aria-selected="false" data-view="part">Particulars</button>
+    <button role="tab" aria-selected="false" data-view="cargo">Cargoes</button>
     <button role="tab" aria-selected="false" data-view="wx">Weather</button>
   </div>
 
@@ -384,6 +401,9 @@ dialog p { margin: 0 0 12px; color: var(--fg-2); font-size: 13px; }
           <div class="wxchart" id="wxChart"></div>
         </div>
       </div>
+    </div>
+    <div class="view" id="v-cargo" hidden style="grid-column:1/-1">
+      <div class="pad" id="cargoBody"></div>
     </div>
     <div class="view" id="v-part" hidden style="grid-column:1/-1">
       <div class="pad" id="partBody"></div>
@@ -1028,6 +1048,9 @@ function shipPopupHtml(v) {
   if (inPort && calls[0] === inPort) { h += block(calls[0], "In port now"); if (calls[1]) h += block(calls[1], "Next port"); }
   else if (calls[0]) { h += block(calls[0], "Next port"); if (calls[1]) h += block(calls[1], "Then"); }
   else h += `<div class="port">Open ${esc(v.open_pos || "")} ${esc(v.open_date || "")}</div>`;
+  const curVoy = (calls[0] && calls[0].voy) || "", pc = (v.cargo || []).find(c => c.ref === curVoy) || (v.cargo || [])[0];
+  if (pc) h += `<div class="port"><div class="pn"><small>Cargo ${esc(pc.ref)}</small></div><div>${dash(pc.product)}${pc.qty ? " · " + esc(pc.qty) : ""}</div>
+    <dl><dt>Sold to</dt><dd style="font-family:var(--sans)">${dash(pc.sale)}</dd><dt>Delivery</dt><dd style="font-family:var(--sans)">${dash(pc.delivery_window)}</dd><dt>Credit</dt><dd>${creditChip(pc.credit)}</dd></dl></div>`;
   const sr = sigLatest(v);
   if (sr) h += `<div class="sub" style="margin:6px 0 0">Signal AIS ${esc(sr.day)}: ${esc(sr.move)}${sr.sog ? ", " + (+sr.sog).toFixed(1) + " kn" : ""} · AIS destination ${esc(sr.dest || "–")}${sr.eta ? ", ETA " + fmt(new Date(sr.eta)) : ""}</div>`;
   if (st && st.pr && st.pr.state === "sea" && st.pr.seg && st.pr.seg.path && st.pr.frac != null && st.src !== "live") {
@@ -1334,6 +1357,7 @@ function renderVoyages(v) {
   v.stops.forEach((s, i) => { const key = s.voy || "Current voyage"; let g = groups[groups.length - 1];
     if (!g || g.key !== key) groups.push(g = { key, idx: [] }); g.idx.push(i); });
   if (!groups.length) groups.push({ key: "No voyage scheduled", idx: [] });
+  const usedCargo = new Set();
   let html = "";
   groups.forEach((g, gi) => {
     const stops = g.idx.map(i => v.stops[i]);
@@ -1362,10 +1386,12 @@ function renderVoyages(v) {
     }
     const label = gi === 0 && v.origin ? `${v.origin.name.split(",")[0]} – ${to.split(",")[0]}` : stops.length > 1 ? `${stops[0].name.split(",")[0]} – ${to.split(",")[0]}` : `${from.split(",")[0]} – ${to.split(",")[0]}`;
     if (q && !JSON.stringify(items).toLowerCase().includes(q) && !label.toLowerCase().includes(q)) return;
+    const gCargo = (v.cargo || []).find(c => c.ref && g.key.replace(/\s/g, "") === c.ref.replace(/\s/g, ""));
+    if (gCargo) usedCargo.add(gCargo);
     html += `<details class="voy ${active ? "open" : ""}" ${active || gi === 0 ? "open" : ""}><summary>
       <svg class="chev" width="12" height="12" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
       <span class="vno">${esc(g.key.replace("Next voyage", "Next"))}</span><span class="vt">${esc(label)}</span><span></span>
-      <span class="vsub">${fD(t0)} | ${esc((v.cargoes || "").split("/")[0].trim())} | ${esc(kdwt(v))} DWT</span></summary><div class="calls">`;
+      <span class="vsub">${fD(t0)} | ${esc(gCargo ? gCargo.product : (v.cargoes || "").split("/")[0].trim())}${gCargo && gCargo.qty ? " | " + esc(gCargo.qty.replace(/ bbls.*$/i, "")) + " bbls" : ""} | ${esc(kdwt(v))} DWT</span></summary>${gCargo ? cargoBlock(gCargo) : ""}<div class="calls">`;
     items.forEach((it, k) => {
       const nxt = items.slice(k + 1).find(x => x.t);
       const gap = it.t && nxt && nxt.t ? days(nxt.t - (it.t1 || it.t)) : "";
@@ -1382,6 +1408,8 @@ function renderVoyages(v) {
     if (!items.length) html += `<div class="nt">${esc(v.remarks)}</div>`;
     html += `</div></details>`;
   });
+  const extra = (v.cargo || []).filter(c => !usedCargo.has(c));
+  if (extra.length) html += `<div class="sect">Cargo${OPS_DATE ? " · ops update " + OPS_DATE : ""}</div>` + extra.map(c => `<div class="voy">${cargoBlock(c)}</div>`).join("");
   if (v.window) html += `<div class="voy"><div class="remark"><b>${esc(v.window.label)}:</b> ${fD(T(v.window.start))} – ${fD(T(v.window.end))}</div></div>`;
   html += `<div class="sect">Remarks as reported</div><div class="voy"><div class="remark">${esc(v.remarks)}</div></div>`;
   body.innerHTML = html;
@@ -1428,6 +1456,10 @@ function renderCard() {
     <section><h4>Position report</h4><div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn" id="posBtn" type="button" style="padding:4px 10px;font-size:12px">Update position…</button>
       ${(LS.get("fixes", {}))[v.name.toUpperCase()] ? `<button class="btn" id="posClr" type="button" style="padding:4px 10px;font-size:12px">Clear typed position</button>` : ""}</div></section>
+    ${(v.cargo || []).length ? `<section><h4>Cargo <span style="font-weight:400;color:var(--fg-3)">· ops update ${OPS_DATE}</span></h4>${v.cargo.map(c => `<dl class="kv" style="margin-bottom:6px">
+      <dt>Ref</dt><dd>${esc(c.ref)}</dd><dt>Product</dt><dd>${dash(c.product)}</dd><dt>Quantity</dt><dd>${dash(c.qty)}</dd>
+      <dt>Bought from</dt><dd>${dash(c.buy)}</dd><dt>Loading window</dt><dd>${dash(c.loading_window)}</dd>
+      <dt>Sold to</dt><dd>${dash(c.sale)}</dd><dt>Delivery window</dt><dd>${dash(c.delivery_window)}</dd><dt>Credit</dt><dd>${creditChip(c.credit)}</dd></dl>`).join("")}</section>` : ""}
     <section><h4>Availability</h4><dl class="kv"><dt>Condition</dt><dd>${condName(condition(v, tNow)) || "–"}</dd><dt>Open position</dt><dd>${esc(v.open_pos || "–")}</dd><dt>Open date</dt><dd>${esc(v.open_date || "–")}</dd><dt>Last 3 cargoes</dt><dd>${esc(v.cargoes || "–")}</dd></dl></section>
     ${c ? `<section><h4>Charter</h4><dl class="kv"><dt>Delivered</dt><dd>${esc(String(c.delivery || "–").split("/")[0])}</dd>
       <dt>Redelivery</dt><dd>${c.earliest ? fDd(T(c.earliest + "T00:00")) + " – " + fD(T(c.latest + "T00:00")) : "TBC"}</dd></dl></section>` : ""}`;
@@ -1477,6 +1509,45 @@ function renderGantt() {
   s += `<line class="now" x1="${x(tNow)}" x2="${x(tNow)}" y1="${top - 6}" y2="${H - 6}"/><text x="${x(tNow) + (x(tNow) > W - 70 ? -4 : 4)}" text-anchor="${x(tNow) > W - 70 ? "end" : "start"}" y="${H - 10}" style="fill:var(--accent);font-weight:600">${fDd(new Date(tNow))}</text></svg>`;
   box.innerHTML = s;
   box.querySelectorAll(".vn").forEach(n => n.onclick = () => { setView("live"); select(+n.dataset.v); });
+}
+
+/* ------------------------------------------------------------ cargoes (operations update email) */
+const OPS_DATE = DATA.ops_source && DATA.ops_source.date ? fDd(T(DATA.ops_source.date + "T00:00")) : "";
+const dash = x => x ? esc(x) : "–";
+function creditChip(c) {
+  if (!c) return '<span class="cr">–</span>';
+  const k = /^(ok|approved|cleared|yes)/i.test(c) ? "ok" : /tbc|pending/i.test(c) ? "tbc" : /declin|reject|hold|no$/i.test(c) ? "bad" : "";
+  return `<span class="cr ${k}" title="Credit status as reported">${esc(c)}</span>`;
+}
+function cargoBlock(c) {
+  return `<div class="cargo"><div class="ch"><b>${dash(c.product)}</b><span class="ref">${esc(c.ref)}</span>${c.qty ? `<span>${esc(c.qty)}${/bbl/i.test(c.qty) ? "" : " bbls"}</span>` : ""}<span style="margin-left:auto">Credit ${creditChip(c.credit)}</span></div>
+    <dl><dt>Bought from</dt><dd>${dash(c.buy)}</dd><dt>Sold to</dt><dd>${dash(c.sale)}</dd>
+      <dt>Load port</dt><dd>${dash(c.loadport)}</dd><dt>Discharge</dt><dd>${dash(c.disport)}</dd>
+      <dt>Loading window</dt><dd>${dash(c.loading_window)}</dd><dt>Delivery window</dt><dd>${dash(c.delivery_window)}</dd>
+      ${c.bl || c.dem ? `<dt>B/L</dt><dd>${dash(c.bl)}</dd><dt>Dem rate</dt><dd>${c.dem ? "$" + esc(c.dem) + "/day" : "–"}</dd>` : ""}</dl>
+    ${c.update ? `<details><summary>Ops update${OPS_DATE ? " (" + OPS_DATE + ")" : ""}</summary><pre>${esc(c.update)}</pre></details>` : ""}</div>`;
+}
+function upCell(u) {
+  if (!u) return "–";
+  const lines = u.split("\n");
+  return lines.length <= 3 ? esc(u) : `<details><summary style="cursor:pointer">${esc(lines.slice(0, 2).join("\n"))} …</summary>${esc(lines.slice(2).join("\n"))}</details>`;
+}
+function renderCargo() {
+  const rows = DATA.ops || [];
+  const fleetIdx = name => { const k = String(name).toUpperCase().replace(/\W/g, "").replace(/([A-Z])I$/, "$11"); return V.findIndex(v => v.name.toUpperCase().replace(/\W/g, "") === k); };
+  let h = `<h2>Cargoes</h2><p class="lede">From ${DATA.ops_source ? `"${esc(DATA.ops_source.subject)}"` : "the operations update"}. Highlighted rows are ships in this tracker; click one to see it on the map. "Bought from" is the BUY column, "Sold to" the SALE column.</p>
+  <div class="tablebox"><table class="t"><thead><tr><th>Vessel</th><th>Ref</th><th>Product</th><th>Quantity (bbls)</th><th>Bought from</th><th>Load port</th><th>Loading window</th><th>Sold to</th><th>Discharge port</th><th>Delivery window</th><th>Credit status</th><th>Operator</th><th>Ops update</th></tr></thead><tbody>`;
+  rows.forEach(c => {
+    const i = fleetIdx(c.vessel);
+    h += `<tr class="${i >= 0 ? "mine" : ""}"><td>${i >= 0 ? `<a href="#" data-v="${i}" style="color:var(--accent);font-weight:600">${esc(titleCase(V[i].name))}</a>` : esc(/^TBN$/i.test(c.vessel) ? "TBN" : titleCase(c.vessel || "–"))}</td>
+      <td class="mono" style="font-size:12px">${dash(c.ref)}</td><td>${dash(c.product)}</td><td class="n">${dash(c.qty)}</td><td>${dash(c.buy)}</td><td>${dash(c.loadport)}</td>
+      <td>${dash(c.loading_window)}</td><td>${dash(c.sale)}</td><td>${dash(c.disport)}</td><td>${dash(c.delivery_window)}</td><td>${creditChip(c.credit)}</td>
+      <td>${dash(c.operator)}</td><td class="up">${upCell(c.update)}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  if (rows.some(c => /^[\d,.]+$/.test(c.credit))) h += `<p class="lede" style="margin-top:10px">A number in the credit status column (for example Bom Dia) is shown as written in the email; it may be a demurrage rate in the wrong column.</p>`;
+  const el = document.getElementById("cargoBody"); el.innerHTML = h;
+  el.querySelectorAll("a[data-v]").forEach(a => a.onclick = e => { e.preventDefault(); setView("live"); select(+a.dataset.v); });
 }
 
 /* ------------------------------------------------------------ particulars */
@@ -1909,12 +1980,15 @@ function setView(name) {
   document.getElementById("v-sched").hidden = name !== "sched";
   document.getElementById("v-part").hidden = name !== "part";
   document.getElementById("v-wx").hidden = name !== "wx";
+  document.getElementById("v-cargo").hidden = name !== "cargo";
+  if (name === "cargo") renderCargo();
   if (name === "wx") renderWx(); else placeMap(false);
   if (name === "sched") renderGantt();
   if (name === "part") renderPart();
   if (name === "live" && map) setTimeout(() => map.invalidateSize(), 0);
 }
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setView(b.dataset.view));
+if (!(DATA.ops || []).length) document.querySelector('.tabs button[data-view="cargo"]').hidden = true;   // public version has no cargo data
 document.getElementById("backBtn").onclick = () => select(null);
 
 // bottom vessel tabs
