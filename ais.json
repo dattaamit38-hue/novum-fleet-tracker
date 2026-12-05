@@ -1,0 +1,65 @@
+{
+ "updated": "2026-12-05T15:31:14Z",
+ "status": "ok",
+ "positions_this_run": 6,
+ "listen_seconds": 1500,
+ "feed_check_houston_15s": 17,
+ "ships": {
+  "ASOPOS": {
+   "mmsi": "636012767",
+   "lat": 37.66891666666667,
+   "lon": -25.748314999999998,
+   "sog": 10.5,
+   "cog": 250,
+   "hdg": 253,
+   "nav": "Under way using engine",
+   "time": "2026-11-27T10:55:01Z",
+   "dest": "NLRTM>PRGUY",
+   "draught": 11.8,
+   "imo": 9309253,
+   "eta": "05 Dec 18:00 UTC"
+  },
+  "VICTORY": {
+   "mmsi": "636012629",
+   "lat": 29.113233333333334,
+   "lon": -93.64411666666666,
+   "sog": 13.3,
+   "cog": 141,
+   "hdg": 144,
+   "nav": "Under way using engine",
+   "time": "2026-11-29T02:46:07Z",
+   "dest": "USNDX",
+   "draught": 7.6,
+   "imo": 9301744,
+   "eta": "26 Nov 12:00 UTC"
+  },
+  "MONARCA 1": {
+   "mmsi": "668116517",
+   "lat": 10.757708333333333,
+   "lon": -61.724934999999995,
+   "sog": 7.2,
+   "cog": 58.4,
+   "hdg": 70,
+   "nav": "Under way using engine",
+   "time": "2026-12-05T15:51:11Z",
+   "dest": "CHAGUARAMAS TRINIDAD",
+   "draught": 0,
+   "imo": 946040900,
+   "eta": "05 Dec 07:00 UTC"
+  },
+  "XANTHOS": {
+   "mmsi": "636012425",
+   "lat": -3.1512000000000002,
+   "lon": -59.95448333333333,
+   "sog": 0,
+   "cog": 84,
+   "hdg": 251,
+   "nav": "Moored",
+   "time": "2026-12-05T15:38:35Z",
+   "dest": "BRMAO",
+   "draught": 9.9,
+   "imo": 9289178,
+   "eta": "04 Dec 17:00 UTC"
+  }
+ }
+}
