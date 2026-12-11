@@ -544,6 +544,7 @@ function cargoOps(v) {
   return (v._ops = res);
 }
 function condition(v, t) {
+  if (v.noon && v.noon.time && v.noon.cond && Math.abs(new Date(v.noon.time) - t) < 30 * HOUR) return /laden/i.test(v.noon.cond) ? "L" : /ballast/i.test(v.noon.cond) ? "B" : null;
   const sr = sigNear(v, t, 30); if (sr && /laden/i.test(sr.state || "")) return "L"; if (sr && /ballast/i.test(sr.state || "")) return "B";
   if (!v.stops.length) return null;
   const ops = cargoOps(v); let last = null, lastI = -1;
@@ -592,7 +593,7 @@ function segmentsWithFix(v, fix) {
   // and heads for the next port's ETA from the position list. Waiting off a port it was due at: it berths
   // 12 h after its ETA (or at the report, if later). Later calls shift only if they would overlap.
   if (fix.stopped) {
-    const label = `${fix.src === "Signal" ? "Signal AIS" : fix.src === "AIS" ? "Last AIS" : "Reported"} position ${fDT(when)}`;
+    const label = `${fix.src === "Signal" ? "Signal AIS" : fix.src === "AIS" ? "Last AIS" : fix.src === "Noon" ? "Noon report" : "Reported"} position ${fDT(when)}`;
     const hs = { act: "AIS fix", stopped: true, port: "FIX", name: label, lat: fix.lat, lon: fix.lon, dest: fix.rec && fix.rec.dest };
     for (let i = 0; i < base.length; i++) {
       const g = base[i], a = g.t0 ? g.t0.getTime() : -Infinity, b = g.t1 ? g.t1.getTime() : Infinity;
@@ -623,7 +624,7 @@ function segmentsWithFix(v, fix) {
     }
     return null;
   }
-  const stop = { act: "AIS fix", port: "FIX", name: `${fix.src === "AIS" ? "Last AIS" : fix.src === "Signal" ? "Signal AIS" : "Reported"} position ${fDT(when)}`, lat: fix.lat, lon: fix.lon };
+  const stop = { act: "AIS fix", port: "FIX", name: `${fix.src === "AIS" ? "Last AIS" : fix.src === "Signal" ? "Signal AIS" : fix.src === "Noon" ? "Noon report" : "Reported"} position ${fDT(when)}`, lat: fix.lat, lon: fix.lon };
   for (let i = 0; i < base.length; i++) {
     const g = base[i];
     if (g.kind !== "sea" || !g.t0 || !g.t1 || ft < g.t0 || ft > g.t1) continue;
@@ -661,12 +662,13 @@ function currentFix(v) {
   const sl = sigLatest(v); if (sl) c.push({ lat: sl.lat, lon: sl.lon, time: new Date(sigTime(sl)).toISOString(), sog: sl.sog, src: "Signal", rec: sl });
   const man = (LS.get("fixes", {}))[name]; if (man) c.push({ ...man, src: "Manual" });
   const l = LIVE[name]; if (l && l.lat != null && l.time) c.push({ lat: l.lat, lon: l.lon, time: l.time, sog: l.sog, cog: l.cog, nav: l.nav, src: "AIS" });
+  const nr = v.noon; if (nr && nr.time && nr.lat != null) c.push({ lat: nr.lat, lon: nr.lon, time: nr.time, sog: nr.sog, cog: nr.hdg, src: "Noon", rec: nr });
   const ok = c.map(f => ({ ...f, t: new Date(f.time).getTime(),
-      stopped: f.src === "Signal" ? /stopped/i.test(f.rec.move || "") : f.src === "AIS" ? (/moored|anchor/i.test(f.nav || "") || (f.sog != null && f.sog < 1)) : (f.sog != null && f.sog < 1) }))
+      stopped: f.src === "Noon" ? (f.sog != null && f.sog < 1) : f.src === "Signal" ? /stopped/i.test(f.rec.move || "") : f.src === "AIS" ? (/moored|anchor/i.test(f.nav || "") || (f.sog != null && f.sog < 1)) : (f.sog != null && f.sog < 1) }))
     .filter(f => !isNaN(f.t) && Date.now() - f.t < 14 * DAY && f.t <= Date.now() + HOUR && f.t >= REPORT.getTime() - 12 * HOUR);   // older than the position list: superseded by it
   const newest = list => list.sort((a, b) => b.t - a.t)[0] || null;
   // live AIS beats spreadsheet data (Signal export): used if under 24 h old or newer than the spreadsheet position
-  const ais = newest(ok.filter(f => f.src === "AIS")), sig = newest(ok.filter(f => f.src === "Signal")), typed = newest(ok.filter(f => f.src === "Manual"));
+  const ais = newest(ok.filter(f => f.src === "AIS" || f.src === "Noon")), sig = newest(ok.filter(f => f.src === "Signal")), typed = newest(ok.filter(f => f.src === "Manual"));
   const auto = ais && (Date.now() - ais.t < DAY || !sig || ais.t >= sig.t) ? ais : (sig || ais);
   return newest([auto, typed].filter(Boolean));
 }
@@ -706,7 +708,7 @@ function projected(v, t) {
       if (g.kind === "port") return { state: "port", ll: [g.stop.lat, g.stop.lon], hdg: null, text: `${g.stop.act === "Transit" ? "Passing" : "At"} ${g.stop.name}`, seg: g };
       const f = (t - a) / (b - a), p = along(g.path, f);
       const fromFix = /position \d|^AIS position/.test(g.from);
-      return { state: "sea", ll: p.ll, hdg: p.hdg, text: fromFix ? `At sea, projected from ${g.from.replace(/^AIS position.*/, "AIS fix").replace(/^Last AIS/, "last AIS").replace(/^Reported/, "reported").replace(/^Signal AIS position .*/, "Signal AIS position")} → ${g.to}` : `At sea, ${g.from} → ${g.to}`, seg: g, frac: f };
+      return { state: "sea", ll: p.ll, hdg: p.hdg, text: fromFix ? `At sea, projected from ${g.from.replace(/^AIS position.*/, "AIS fix").replace(/^Last AIS/, "last AIS").replace(/^Reported/, "reported").replace(/^Signal AIS position .*/, "Signal AIS position").replace(/^Noon report position .*/, "noon report position")} → ${g.to}` : `At sea, ${g.from} → ${g.to}`, seg: g, frac: f };
     }
   }
   const last = v.stops[v.stops.length - 1];
@@ -731,7 +733,7 @@ const NAV = ["Under way using engine","At anchor","Not under command","Restricte
 const AIS_SEEN = {};   // vessel name -> time of the last AIS message this session
 function aisNote(v) {
   const id = IDS[v.name.toUpperCase()] || {};
-  const fixTxt = v.fix && v.segsEff && !liveFor(v) ? `Projected from the ${v.fix.src === "AIS" ? "last AIS" : v.fix.src === "Signal" ? "Signal AIS" : "reported"} position of ${fDT(new Date(v.fix.t))}. ` : "";
+  const fixTxt = v.fix && v.segsEff && !liveFor(v) ? `Projected from the ${v.fix.src === "AIS" ? "last AIS" : v.fix.src === "Signal" ? "Signal AIS" : v.fix.src === "Noon" ? "noon report" : "reported"} position of ${fDT(new Date(v.fix.t))}. ` : "";
   return fixTxt + aisNote0(v, id);
 }
 function aisNote0(v, id) {
@@ -887,6 +889,13 @@ function alerts() {
     }
     if (r.eta && r.dest) { const nx = v.stops.find(s => s.arr && T(s.arr).getTime() > t && s.name.toLowerCase().startsWith(String(r.dest).toLowerCase().slice(0, 5)));
       if (nx) { const diff = (new Date(r.eta) - T(nx.arr)) / HOUR; if (Math.abs(diff) >= 12) out.push({ sev: "info", v, text: `<b>${esc(titleCase(v.name))}</b>: AIS ETA ${esc(r.dest)} ${fDT(new Date(r.eta))} is ${Math.round(Math.abs(diff))} h ${diff > 0 ? "later" : "earlier"} than the position list.` }); } }
+  });
+  V.forEach(v => {   // master's ETA in the noon report vs the position list
+    const n = v.noon; if (!n || !n.eta_iso || !n.eta_port) return;
+    const s = v.stops.find(x => x.port === n.eta_port && (n.eta_kind === "ETD" ? x.dep : x.arr) && T(n.eta_kind === "ETD" ? x.dep : x.arr) >= T(n.eta_iso) - 10 * DAY);
+    if (!s) return;
+    const listT = T(n.eta_kind === "ETD" ? s.dep : s.arr), diff = (T(n.eta_iso) - listT) / HOUR;
+    if (Math.abs(diff) >= 3) out.push({ sev: Math.abs(diff) >= 12 ? "warn" : "info", v, text: `<b>${esc(titleCase(v.name))}</b>: master's ${esc(n.eta_kind || "ETA")} ${esc(s.name.split(",")[0])} ${fDT(T(n.eta_iso))} is ${Math.round(Math.abs(diff))} h ${diff > 0 ? "later" : "earlier"} than the position list (${fDT(listT)}).` });
   });
   (DATA.notes || []).forEach(n => out.push({ sev: "info", v: V.find(x => x.name === n.vessel), text: esc(n.text) }));
   const order = { crit: 0, warn: 1, info: 2 };
@@ -1051,6 +1060,7 @@ function shipPopupHtml(v) {
   const curVoy = (calls[0] && calls[0].voy) || "", pc = (v.cargo || []).find(c => c.ref === curVoy) || (v.cargo || [])[0];
   if (pc) h += `<div class="port"><div class="pn"><small>Cargo ${esc(pc.ref)}</small></div><div>${dash(pc.product)}${pc.qty ? " · " + esc(pc.qty) : ""}</div>
     <dl><dt>Sold to</dt><dd style="font-family:var(--sans)">${dash(pc.sale)}</dd><dt>Delivery</dt><dd style="font-family:var(--sans)">${dash(pc.delivery_window)}</dd><dt>Credit</dt><dd>${creditChip(pc.credit)}</dd></dl></div>`;
+  if (v.noon && v.noon.eta) h += `<div class="sub" style="margin:6px 0 0">Master's ${esc(v.noon.eta_kind || "ETA")} (noon report): ${esc(v.noon.eta)}</div>`;
   const sr = sigLatest(v);
   if (sr) h += `<div class="sub" style="margin:6px 0 0">Signal AIS ${esc(sr.day)}: ${esc(sr.move)}${sr.sog ? ", " + (+sr.sog).toFixed(1) + " kn" : ""} · AIS destination ${esc(sr.dest || "–")}${sr.eta ? ", ETA " + fmt(new Date(sr.eta)) : ""}</div>`;
   if (st && st.pr && st.pr.state === "sea" && st.pr.seg && st.pr.seg.path && st.pr.frac != null && st.src !== "live") {
@@ -1373,8 +1383,8 @@ function renderVoyages(v) {
     stops.forEach(s => items.push({ code: actCode(s.act), name: s.name, act: s.act, tm: `${s.arr ? fDT(T(s.arr)) : "Alongside"}${s.dep && s.dep !== s.arr ? " | " + fDT(T(s.dep)) : ""}`,
       note: s.note, tbc: s.tbc, est: s.est_arr || s.est_dep, t: T(s.arr || s.dep), t1: T(s.dep) }));
     if (gi === 0 && v.fix && v.segsEff) {
-      items.push({ code: "A", name: v.fix.src === "AIS" ? "Last AIS position" : v.fix.src === "Signal" ? "Signal AIS position" : "Reported position", tm: fDT(new Date(v.fix.t)),
-        note: `${v.fix.lat.toFixed(2)}°, ${v.fix.lon.toFixed(2)}°${v.fix.sog != null ? " · " + (+v.fix.sog).toFixed(1) + " kn" : ""}${v.fix.src === "Manual" ? " · typed in" : v.fix.src === "Signal" ? ` · ${v.fix.rec.move}, ${v.fix.rec.state} · daily average` : " · ship now out of AIS range"}`, t: new Date(v.fix.t) });
+      items.push({ code: "A", name: v.fix.src === "AIS" ? "Last AIS position" : v.fix.src === "Signal" ? "Signal AIS position" : v.fix.src === "Noon" ? "Noon report position" : "Reported position", tm: fDT(new Date(v.fix.t)),
+        note: `${v.fix.lat.toFixed(2)}°, ${v.fix.lon.toFixed(2)}°${v.fix.sog != null ? " · " + (+v.fix.sog).toFixed(1) + " kn" : ""}${v.fix.src === "Manual" ? " · typed in" : v.fix.src === "Noon" ? ` · ${esc(v.fix.rec.where || "")}${v.fix.rec.cond ? ", " + esc(v.fix.rec.cond) : ""}` : v.fix.src === "Signal" ? ` · ${v.fix.rec.move}, ${v.fix.rec.state} · daily average` : " · ship now out of AIS range"}`, t: new Date(v.fix.t) });
       items.sort((a, b) => (a.t || 0) - (b.t || 0));
     }
     // insert the "now" row
@@ -1453,6 +1463,10 @@ function renderCard() {
       <dt>Speed</dt><dd>${r.sog != null ? (+r.sog).toFixed(1) + " kn" : "–"}${r.heading ? " " + esc(r.heading) : ""}</dd>
       <dt>AIS destination</dt><dd>${esc(r.dest || "–")}</dd><dt>AIS ETA</dt><dd>${r.eta ? fDT(new Date(r.eta)) : "–"}</dd>
       <dt>Draught</dt><dd>${r.draught != null ? r.draught + " m" : "–"}</dd>${r.days_since_ais ? `<dt>Last AIS</dt><dd>${r.days_since_ais} day(s) before</dd>` : ""}</dl></section>`; })() : ""}
+    ${v.noon ? `<section><h4>Noon report ${v.noon.time ? `<span style="font-weight:400;color:var(--fg-3)">· ${fDT(new Date(v.noon.time))}</span>` : ""}</h4><dl class="kv">
+      ${v.noon.time ? `<dt>Position</dt><dd>${v.noon.lat.toFixed(2)}°, ${v.noon.lon.toFixed(2)}°</dd><dt>Status</dt><dd>${esc(v.noon.where || "–")}</dd>
+      <dt>Speed</dt><dd>${v.noon.sog != null ? v.noon.sog.toFixed(1) + " kn" : "–"}${v.noon.hdg != null ? " · " + v.noon.hdg + "°" : ""}</dd><dt>Condition</dt><dd>${esc(v.noon.cond || "–")}</dd>` : `<dt>Report</dt><dd>No recent noon report</dd>`}
+      ${v.noon.eta ? `<dt>Master's ${esc(v.noon.eta_kind || "ETA")}</dt><dd>${esc(v.noon.eta)}</dd>` : ""}</dl></section>` : ""}
     <section><h4>Position report</h4><div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn" id="posBtn" type="button" style="padding:4px 10px;font-size:12px">Update position…</button>
       ${(LS.get("fixes", {}))[v.name.toUpperCase()] ? `<button class="btn" id="posClr" type="button" style="padding:4px 10px;font-size:12px">Clear typed position</button>` : ""}</div></section>

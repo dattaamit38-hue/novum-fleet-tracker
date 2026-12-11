@@ -131,6 +131,9 @@ ROUTES = {
     ("BarraNorte", "Guayanilla"): join(GUIANA, GATE, CARIB_TO_GUAY),
     ("StCroix", "Georgetown"): join(STX_STS, STS_GEO),
     ("VreedEnHoop", "Antigua"): GEO_ANTIGUA,
+    # Georgetown -> St. Croix on the Atlantic side, through the St. Lucia Channel (ATA Voyager's reported track)
+    ("Georgetown", "StCroix"): [(6.81, -58.16), (8.5, -58.6), (10.5, -59.4), (11.5, -59.49), (13.6, -60.6),
+                                (14.25, -61.0), (15.5, -62.8), (17.4, -64.5), (17.69, -64.74)],
     ("PortArthur", "Macapa"): join(GULF_PA, rev(CARIB_TO_YUC), rev(GATE), rev(GUIANA), MACAPA_IN),
     ("Macapa", "Itacoatiara"): MACAPA_ITA,
     ("StCroix", "Valencia"): STX_VLC,
@@ -213,7 +216,7 @@ SCHEDULE = {
                  tbc=True, note="San Juan 29 PM; open 31 Dec (TBC)"),
         ]),
     "VICTORY": dict(
-        status="At sea", origin=None,
+        status="At sea", origin="StCharles",   # sailed St. Charles early Dec; time estimated
         stops=[
             dict(port="Palenque", arr="2026-12-11T19:00", dep="2026-12-15T16:00", act="Discharge", etb=None,
                  voy="26DPP157", tbc=False, note="ETA Palenque (RV position) 11/1900LT; ETS 15 PM"),
@@ -234,7 +237,7 @@ SCHEDULE = {
                  voy="26DPP151", tbc=True, note="ETA 12/0400LT (TBC); ETS 13 AM (TBC); next voyage: load Barcelona, discharge Skikda (TBC)"),
         ]),
     "ATA VOYAGER": dict(
-        status="At sea", origin=None,
+        status="At sea", origin="Georgetown",   # discharged at Georgetown before this voyage; time estimated
         stops=[
             dict(port="StCroix", arr="2026-12-12T20:00", dep="2026-12-14T20:00", act="Load", voy="26DPP160",
                  tbc=False, note="ETA St. Croix 12/2000LT; ETS 14/2000LT"),
@@ -257,6 +260,25 @@ SCHEDULE = {
         status="Held in port", origin=None, region=("Conakry, Guinea", 9.51, -13.71, 40),
         window=dict(label="Open St. Croix (end Dec)", start="2026-12-24T00:00", end="2026-12-31T23:59"),
         stops=[]),
+}
+
+# Latest noon reports from the vessels (read from Outlook, 10 Dec 2026). Times are UTC; positions as reported.
+# eta: the master's own ETA for the next port, local time as written in the report.
+NOON_REPORTS = {
+    "ASOPOS": dict(time="2026-12-10T17:00:00Z", lat=25.368, lon=-73.028, sog=13.6, hdg=320, cond="Ballast", where="At sea",
+                   eta="New York 13 Dec 14:00 LT", eta_iso="2026-12-13T14:00", eta_port="NYH"),
+    "VALLE BIANCA": dict(time="2026-12-10T16:00:00Z", lat=17.881, lon=-66.784, sog=0.0, hdg=193, cond="Laden", where="In port, Guayanilla"),
+    "VALVERDE": dict(time="2026-12-10T22:00:00Z", lat=11.498, lon=-146.360, sog=13.3, hdg=291, cond="Laden", where="At sea",
+                     eta="Dongying 28 Dec 09:00 LT (report also says ETA Ningbo 27 Dec 12:00 LT)", eta_iso="2026-12-28T09:00", eta_port="Dongying"),
+    "VICTORY": dict(time="2026-12-10T16:00:00Z", lat=17.238, lon=-76.238, sog=13.0, hdg=97, cond="Laden", where="At sea",
+                    eta="Palenque 11 Dec 19:00 LT", eta_iso="2026-12-11T19:00", eta_port="Palenque"),
+    "HIGH CHALLENGE": dict(time="2026-12-10T11:00:00Z", lat=39.404, lon=-0.260, sog=0.0, hdg=None, cond="Laden", where="In port, Valencia",
+                           eta="ETD Valencia 11 Dec 20:00 LT", eta_iso="2026-12-11T20:00", eta_port="Valencia", eta_kind="ETD"),
+    "ATA VOYAGER": dict(time="2026-12-10T16:00:00Z", lat=11.510, lon=-59.487, sog=9.9, hdg=334, cond="Ballast", where="At sea",
+                        eta="St. Croix 12 Dec 12:00 LT", eta_iso="2026-12-12T12:00", eta_port="StCroix"),
+    "MONARCA 1": dict(time="2026-12-10T16:00:00Z", lat=6.977, lon=-58.047, sog=0.0, hdg=None, cond="Laden", where="At anchor off Georgetown, ready to discharge",
+                      eta="Vreed en Hoop 10 Dec 14:30 LT", eta_iso="2026-12-10T14:30", eta_port="VreedEnHoop"),
+    "XANTHOS": dict(time=None, eta="Guayanilla 26 Dec 16:00 LT (master, 9 Dec; tentative)", eta_iso="2026-12-26T16:00", eta_port="Guayanilla"),
 }
 
 # Things in the workbook that look inconsistent; shown under "Data notes" in the page.
@@ -461,6 +483,7 @@ def build():
             window=sched.get("window"),
             signal=sig.get(v["key"], []),
             cargo=[o for o in ops if vessel_key(o["vessel"]) == vessel_key(v["name"])],
+            noon=next((n for k, n in NOON_REPORTS.items() if vessel_key(k) == vessel_key(v["name"])), None),
             charter=dict(delivery=c.get("delivery"), earliest=parse_charter_date(c.get("earliest")),
                          latest=parse_charter_date(c.get("latest")),
                          earliest_raw=c.get("earliest"), latest_raw=c.get("latest")) if c else None))
