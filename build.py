@@ -281,6 +281,20 @@ NOON_REPORTS = {
     "XANTHOS": dict(time=None, eta="Guayanilla 26 Dec 16:00 LT (master, 9 Dec; tentative)", eta_iso="2026-12-26T16:00", eta_port="Guayanilla"),
 }
 
+# Agents' latest ETB / ETS (read from Outlook, 10-11 Dec 2026). Local times. Only what agents (or port updates
+# sent to them) actually state; anything not given stays as in the position list.
+#   etb / ets: new times; berthed: actual all-fast time; etc: completion if given; source + note for the page.
+AGENT_UPDATES = {
+    ("VALLE BIANCA", "Guayanilla"): dict(etb="2026-12-11T08:30", source="Agent Ayala Colón (Ponce), 11 Dec",
+        note="Berth occupied; drifting 2 nm off pilot station; pilot and tug booked 11 Dec 08:30 LT for Corco berth 4"),
+    ("MONARCA 1", "VreedEnHoop"): dict(berthed="2026-12-10T16:36", etc="2026-12-11T04:00", source="Saybolt inspection update, 11 Dec",
+        note="All fast 10 Dec 16:36; discharge started 18:00; tentative ETC 11 Dec 04:00; part discharge here, balance for Kingston (Georgetown)"),
+    ("HIGH CHALLENGE", "Valencia"): dict(etb="2026-12-11T16:00", source="Port update to agents (Alfaship / Rocamonzo), 11 Dec",
+        note="At Valencia south anchorage S7; ETB 11 Dec PM after Ievoli Star"),
+    ("VICTORY", "Palenque"): dict(etb="2026-12-13T08:00", source="Agent Pérez y Cía plan, 10 Dec",
+        note="Inspectors embark 2 nm off the SBM, internal transfer drifting 5 nm offshore, ready to berth about 13 Dec 08:00 LT"),
+}
+
 # Things in the workbook that look inconsistent; shown under "Data notes" in the page.
 NOTES = [
     dict(vessel="VALLE BIANCA", text="Valle Bianca: the list gives ETS Guayanilla 12/1800 and ETA San Juan 12 LPM, which can't both hold (about 110 nm apart). The page keeps the Guayanilla ETS and works out the San Juan arrival."),
@@ -291,6 +305,38 @@ NOTES = [
 ]
 
 # ----------------------------------------------------------------------------- helpers
+def apply_agent_updates(vessel, stops):
+    """Take ETB/ETS from the agents; where a later ETB pushes past the listed ETS, keep the listed time alongside
+    and move the sailing and the following calls back by the same amount (marked as estimated)."""
+    for i, s in enumerate(stops):
+        u = next((u for (vn, port), u in AGENT_UPDATES.items() if vessel_key(vn) == vessel_key(vessel) and port == s["port"]), None)
+        if not u:
+            continue
+        old_etb = s.get("etb") or s.get("arr")
+        s["agent"] = dict(source=u["source"], note=u["note"])
+        if u.get("berthed"):
+            s["etb"] = u["berthed"]; s["agent"]["berthed"] = True
+        if u.get("etb"):
+            s["etb"] = u["etb"]
+        if u.get("etc"):
+            s["agent"]["etc"] = u["etc"]
+        if u.get("ets"):
+            s["dep"] = u["ets"]
+        new_etb = s.get("etb")
+        if new_etb and s.get("dep") and t(new_etb) >= t(s["dep"]) - dt.timedelta(hours=6):
+            stay = (t(s["dep"]) - t(old_etb)) if old_etb else dt.timedelta(hours=24)
+            stay = max(stay, dt.timedelta(hours=12))
+            shift = t(new_etb) + stay - t(s["dep"])
+            s["dep"] = iso(t(s["dep"]) + shift); s["est_dep"] = True
+            s["agent"]["shifted"] = round(shift.total_seconds() / 3600)
+            for n in stops[i + 1:]:          # later calls move back by the same amount
+                for k in ("arr", "dep", "etb"):
+                    if n.get(k):
+                        n[k] = iso(t(n[k]) + shift)
+                n["est_arr"] = n["est_dep"] = True
+                n["shifted"] = round(shift.total_seconds() / 3600)
+
+
 def nm(a, b):
     la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
@@ -456,6 +502,7 @@ def build():
         for s in stops:
             s["name"], s["lat"], s["lon"] = PORTS[s["port"]]
             s["est_dep"] = s["est_arr"] = False
+        apply_agent_updates(v["name"], stops)
         legs = []
         for i in range(len(stops) - 1):
             a, b = stops[i], stops[i + 1]

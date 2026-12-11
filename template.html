@@ -1049,7 +1049,7 @@ function shipPopupHtml(v) {
     return `<div class="port"><div class="pn"><small>${label}</small></div>
       <div class="pn">${esc(s.name)} <span class="bd" style="background:${actColor(s.act)};color:#fff;font:600 9.5px/14px var(--sans);padding:0 4px;border-radius:2px">${esc(s.act)}</span>${s.tbc ? '<span class="tbc">TBC</span>' : ""}</div>
       <dl><dt>ETA</dt><dd>${arr ? fmt(arr) + (arrived ? " (arrived)" : "") : "Alongside"}</dd>
-      ${s.etb ? `<dt>ETB</dt><dd>${fmt(T(s.etb))}</dd>` : "etb" in s ? `<dt>ETB</dt><dd>TBC</dd>` : etb ? `<dt>ETB</dt><dd>${esc(etb[0].replace(/^ETB\s*-?\s*/i, ""))}</dd>` : ""}
+      ${s.etb ? `<dt>ETB${s.agent ? " (agent)" : ""}</dt><dd>${fmt(T(s.etb))}${s.agent && s.agent.berthed ? " all fast" : ""}</dd>${s.agent && s.agent.etc ? `<dt>ETC</dt><dd>${fmt(T(s.agent.etc))}</dd>` : ""}` : "etb" in s ? `<dt>ETB</dt><dd>TBC</dd>` : etb ? `<dt>ETB</dt><dd>${esc(etb[0].replace(/^ETB\s*-?\s*/i, ""))}</dd>` : ""}
       <dt>ETS / ETD</dt><dd>${dep && s.dep !== s.arr ? fmt(dep) + (s.est_dep ? " (est.)" : "") : (calls[calls.length - 1] === s ? "Open " + esc(v.open_date || "") : "TBC")}</dd></dl></div>`;
   };
   let h = `<div class="sp"><h4>${esc(titleCase(v.name))} ${condBadge(c)}<span style="font-weight:400;color:var(--fg-2);font-size:12px">${c ? condName(c) : ""}</span></h4>
@@ -1380,8 +1380,8 @@ function renderVoyages(v) {
     const items = [];
     if (gi === 0 && v.origin) items.push({ code: "S", cls: "start", name: v.origin.name, tm: `${fDT(T(v.origin.dep))}`, note: v.origin.est === false ? "Departed" : `Departed; time estimated at ${DATA.speed_kn} kn`, est: v.origin.est !== false, t: T(v.origin.dep) });
     if (prevStop) items.push({ code: actCode(prevStop.act), name: prevStop.name, tm: `ETS ${fDT(T(prevStop.dep))}`, note: "End of previous voyage", t: T(prevStop.dep) });
-    stops.forEach(s => items.push({ code: actCode(s.act), name: s.name, act: s.act, tm: `${s.arr ? fDT(T(s.arr)) : "Alongside"}${s.dep && s.dep !== s.arr ? " | " + fDT(T(s.dep)) : ""}`,
-      note: s.note, tbc: s.tbc, est: s.est_arr || s.est_dep, t: T(s.arr || s.dep), t1: T(s.dep) }));
+    stops.forEach(s => items.push({ code: actCode(s.act), name: s.name, act: s.act, tm: `${s.arr ? fDT(T(s.arr)) : "Alongside"}${s.etb ? " | ETB " + fDT(T(s.etb)) + (s.agent && (s.agent.berthed) ? " (all fast)" : "") : ""}${s.dep && s.dep !== s.arr ? " | " + fDT(T(s.dep)) : ""}`,
+      note: [s.note, s.agent ? `${s.agent.source}: ${s.agent.note}${s.agent.shifted ? `; ETS and later calls moved ${s.agent.shifted} h later (est.)` : ""}` : "", s.shifted && !s.agent ? `Moved ${s.shifted} h later after an agent's ETB (est.)` : ""].filter(Boolean).join(" · "), tbc: s.tbc, est: s.est_arr || s.est_dep, t: T(s.arr || s.dep), t1: T(s.dep) }));
     if (gi === 0 && v.fix && v.segsEff) {
       items.push({ code: "A", name: v.fix.src === "AIS" ? "Last AIS position" : v.fix.src === "Signal" ? "Signal AIS position" : v.fix.src === "Noon" ? "Noon report position" : "Reported position", tm: fDT(new Date(v.fix.t)),
         note: `${v.fix.lat.toFixed(2)}°, ${v.fix.lon.toFixed(2)}°${v.fix.sog != null ? " · " + (+v.fix.sog).toFixed(1) + " kn" : ""}${v.fix.src === "Manual" ? " · typed in" : v.fix.src === "Noon" ? ` · ${esc(v.fix.rec.where || "")}${v.fix.rec.cond ? ", " + esc(v.fix.rec.cond) : ""}` : v.fix.src === "Signal" ? ` · ${v.fix.rec.move}, ${v.fix.rec.state} · daily average` : " · ship now out of AIS range"}`, t: new Date(v.fix.t) });
