@@ -663,7 +663,7 @@ function currentFix(v) {
   const l = LIVE[name]; if (l && l.lat != null && l.time) c.push({ lat: l.lat, lon: l.lon, time: l.time, sog: l.sog, cog: l.cog, nav: l.nav, src: "AIS" });
   const ok = c.map(f => ({ ...f, t: new Date(f.time).getTime(),
       stopped: f.src === "Signal" ? /stopped/i.test(f.rec.move || "") : f.src === "AIS" ? (/moored|anchor/i.test(f.nav || "") || (f.sog != null && f.sog < 1)) : (f.sog != null && f.sog < 1) }))
-    .filter(f => !isNaN(f.t) && Date.now() - f.t < 14 * DAY && f.t <= Date.now() + HOUR);
+    .filter(f => !isNaN(f.t) && Date.now() - f.t < 14 * DAY && f.t <= Date.now() + HOUR && f.t >= REPORT.getTime() - 12 * HOUR);   // older than the position list: superseded by it
   const newest = list => list.sort((a, b) => b.t - a.t)[0] || null;
   // live AIS beats spreadsheet data (Signal export): used if under 24 h old or newer than the spreadsheet position
   const ais = newest(ok.filter(f => f.src === "AIS")), sig = newest(ok.filter(f => f.src === "Signal")), typed = newest(ok.filter(f => f.src === "Manual"));
@@ -1520,7 +1520,7 @@ function creditChip(c) {
   return `<span class="cr ${k}" title="Credit status as reported">${esc(c)}</span>`;
 }
 function cargoBlock(c) {
-  return `<div class="cargo"><div class="ch"><b>${dash(c.product)}</b><span class="ref">${esc(c.ref)}</span>${c.qty ? `<span>${esc(c.qty)}${/bbl/i.test(c.qty) ? "" : " bbls"}</span>` : ""}<span style="margin-left:auto">Credit ${creditChip(c.credit)}</span></div>
+  return `<div class="cargo"><div class="ch"><b>${dash(c.product)}</b><span class="ref">${esc(c.ref)}</span>${c.qty ? `<span>${esc(c.qty)}${/bbl/i.test(c.qty) ? "" : " bbls"}</span>` : ""}${c.asof && DATA.ops_source && c.asof !== DATA.ops_source.date ? `<span class="ref">as of ${fDd(T(c.asof + "T00:00"))}</span>` : ""}<span style="margin-left:auto">Credit ${creditChip(c.credit)}</span></div>
     <dl><dt>Bought from</dt><dd>${dash(c.buy)}</dd><dt>Sold to</dt><dd>${dash(c.sale)}</dd>
       <dt>Load port</dt><dd>${dash(c.loadport)}</dd><dt>Discharge</dt><dd>${dash(c.disport)}</dd>
       <dt>Loading window</dt><dd>${dash(c.loading_window)}</dd><dt>Delivery window</dt><dd>${dash(c.delivery_window)}</dd>
