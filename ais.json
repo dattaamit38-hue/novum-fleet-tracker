@@ -1,0 +1,65 @@
+{
+ "updated": "2026-12-12T13:52:36Z",
+ "status": "ok",
+ "positions_this_run": 5,
+ "listen_seconds": 1500,
+ "feed_check_houston_15s": 12,
+ "ships": {
+  "VICTORY": {
+   "mmsi": "636012629",
+   "lat": 29.113233333333334,
+   "lon": -93.64411666666666,
+   "sog": 13.3,
+   "cog": 141,
+   "hdg": 144,
+   "nav": "Under way using engine",
+   "time": "2026-11-29T02:46:07Z",
+   "dest": "USNDX",
+   "draught": 7.6,
+   "imo": 9301744,
+   "eta": "26 Nov 12:00 UTC"
+  },
+  "MONARCA 1": {
+   "mmsi": "668116517",
+   "lat": 10.757708333333333,
+   "lon": -61.724934999999995,
+   "sog": 7.2,
+   "cog": 58.4,
+   "hdg": 70,
+   "nav": "Under way using engine",
+   "time": "2026-12-05T15:51:11Z",
+   "dest": "CHAGUARAMAS TRINIDAD",
+   "draught": 0,
+   "imo": 946040900,
+   "eta": "05 Dec 07:00 UTC"
+  },
+  "XANTHOS": {
+   "mmsi": "636012425",
+   "lat": -3.1587666666666667,
+   "lon": -59.94186666666667,
+   "sog": 0,
+   "cog": 17,
+   "hdg": 144,
+   "nav": "At anchor",
+   "time": "2026-12-08T20:06:04Z",
+   "dest": "BRMAO",
+   "draught": 9.9,
+   "imo": 9289178,
+   "eta": "04 Dec 17:00 UTC"
+  },
+  "HIGH CHALLENGE": {
+   "mmsi": "636017622",
+   "lat": 39.449328333333334,
+   "lon": -0.3093583333333333,
+   "sog": 102.3,
+   "cog": 360,
+   "hdg": 203,
+   "nav": "Moored",
+   "time": "2026-12-12T14:17:33Z",
+   "dest": "VALENCIA",
+   "draught": 12,
+   "imo": 9740586,
+   "eta": "09 Dec 19:00 UTC"
+  }
+ }
+}
