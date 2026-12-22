@@ -640,7 +640,25 @@ const SEA = (() => {
     }
     memo.set(k, out); return out;
   }
-  return { path };
+  function lanes(A, B) {    // like the ship's own route, but on any waypoint lane near both positions; null if none
+    const direct = nmDist(A, B), pa = project(A), pb = project(B);
+    if (!pa || !pb || pa.d > 60 || pb.d > 60 || direct < 20) return null;
+    let chain;
+    if (pa.e === pb.e) chain = [];
+    else {
+      const { dist, prev } = dijkstra(pa.e.map(n => [n, nmDist(pa.q, nodes[n])]));
+      let end = -1, tot = Infinity;
+      pb.e.forEach(n => { const t = dist[n] + nmDist(nodes[n], pb.q); if (t < tot) { tot = t; end = n; } });
+      if (end < 0 || tot > 1.6 * direct + 60) return null;
+      chain = []; for (let n = end; n >= 0; n = prev[n]) chain.unshift(nodes[n]);
+    }
+    const sub = [pa.q, ...chain, pb.q], cum = [0];
+    for (let i = 1; i < sub.length; i++) cum.push(cum[i - 1] + nmDist(sub[i - 1], sub[i]));
+    const span = cum[cum.length - 1] || 1, oA = [A[0] - pa.q[0], wrap(A[1] - pa.q[1])], oB = [B[0] - pb.q[0], wrap(B[1] - pb.q[1])];
+    return sub.slice(1, -1).map((x, i) => { const f = cum[i + 1] / span;
+      return [x[0] + (1 - f) * oA[0] + f * oB[0], x[1] + (1 - f) * oA[1] + f * oB[1]]; });
+  }
+  return { path, lanes };
 })();
 function along(path, f) {   // point and heading at fraction f of the path length
   const seg = []; let tot = 0;
@@ -1240,6 +1258,44 @@ const ramp = sc => `linear-gradient(90deg, ${sc.map(([k, c], i) => `${c} ${Math.
 const HIST_OPTS = [[7, "7 days"], [15, "15 days"], [30, "1 month"], [91, "3 months"], [182, "6 months"], [365, "12 months"]];
 let histDays = +LS.get("histDays", 30); if (!HIST_OPTS.some(o => o[0] === histDays)) histDays = 30;
 const histCut = () => Date.now() - histDays * DAY;
+/* Between two reported positions, follow the ship's own planned route (the solid line) when both positions lie
+   near it: take the stretch of route between them and bend it gently so it passes exactly through both positions. */
+const wrapLon = lon => ((lon + 540) % 360) - 180;
+function planLine(v) {
+  if (v._plan) return v._plan;
+  const pts = [];   // {p:[lat,lon], s: nm along, t: ms}
+  (v.segs || []).filter(g => g.kind === "sea" && g.path && g.path.length > 1 && !g.direct).forEach(g => {
+    const len = pathNm(g.path) || 1, t0 = g.t0 ? g.t0.getTime() : null, t1 = g.t1 ? g.t1.getTime() : t0;
+    let acc = 0;
+    g.path.forEach((q, i) => { if (i) acc += nmDist(g.path[i - 1], q);
+      const last = pts[pts.length - 1], s0 = last ? last.s : 0;
+      if (i === 0 && last && nmDist(last.p, q) < 1) return;
+      pts.push({ p: q, s: s0 + (i === 0 ? (last ? nmDist(last.p, q) : 0) : nmDist(g.path[i - 1], q)), t: t0 != null ? t0 + (t1 - t0) * acc / len : null }); });
+  });
+  return (v._plan = pts);
+}
+function projectPlan(line, P, tP) {
+  let best = null;
+  for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], c = Math.cos(rad((a.p[0] + b.p[0]) / 2));
+    const bx = wrapLon(b.p[1] - a.p[1]) * c, by = b.p[0] - a.p[0], px = wrapLon(P[1] - a.p[1]) * c, py = P[0] - a.p[0];
+    const L2 = bx * bx + by * by, f = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
+    const q = [a.p[0] + f * by, a.p[1] + f * wrapLon(b.p[1] - a.p[1])], d = nmDist(P, q);
+    const tq = a.t != null && b.t != null ? a.t + f * (b.t - a.t) : null;
+    const cost = d + (tq != null && tP != null ? 4 * Math.abs(tP - tq) / DAY : 0);    // a little weight on timing for round trips
+    if (!best || cost < best.cost) best = { i, q, d, s: a.s + f * (b.s - a.s), cost }; }
+  return best;
+}
+function followPlan(v, A, B) {   // points between A and B along the planned route, or null
+  const line = planLine(v); if (line.length < 2) return null;
+  const pa = projectPlan(line, [A.lat, A.lon], A.t), pb = projectPlan(line, [B.lat, B.lon], B.t);
+  const direct = nmDist([A.lat, A.lon], [B.lat, B.lon]);
+  if (direct < 15 || !pa || !pb || pa.d > 120 || pb.d > 120 || pb.s <= pa.s) return null;
+  if (pb.s - pa.s > 3 * direct + 100) return null;
+  const sub = [{ p: pa.q, s: pa.s }]; for (let i = pa.i; i < pb.i; i++) sub.push(line[i]); sub.push({ p: pb.q, s: pb.s });
+  const oA = [A.lat - pa.q[0], wrapLon(A.lon - pa.q[1])], oB = [B.lat - pb.q[0], wrapLon(B.lon - pb.q[1])], span = (pb.s - pa.s) || 1;
+  return sub.slice(1, -1).map(x => { const f = (x.s - pa.s) / span;
+    return [x.p[0] + (1 - f) * oA[0] + f * oB[0], x.p[1] + (1 - f) * oA[1] + f * oB[1]]; });
+}
 function histTrack(v) {
   const now = Date.now(), cut = histCut(), p = [];
   (v.signal || []).forEach(r => p.push({ t: sigTime(r), lat: r.lat, lon: r.lon, src: "Signal", r }));
@@ -1256,7 +1312,8 @@ function histTrack(v) {
     return [before, after].every(f => !f || nmDist([f.lat, f.lon], [x.lat, x.lon]) <= 16 * Math.max(1, Math.abs(x.t - f.t) / HOUR)); };
   const pts = all.filter(x => x.t >= cut && ok(x));
   const q = [];
-  pts.forEach((x, i) => { if (i) SEA.path([pts[i - 1].lat, pts[i - 1].lon], [x.lat, x.lon]).forEach(w => q.push({ t: pts[i - 1].t, lat: w[0], lon: w[1], src: "Lane" }));
+  pts.forEach((x, i) => { if (i) { const a = pts[i - 1];
+      (followPlan(v, a, x) || SEA.lanes([a.lat, a.lon], [x.lat, x.lon]) || SEA.path([a.lat, a.lon], [x.lat, x.lon])).forEach(w => q.push({ t: a.t, lat: w[0], lon: w[1], src: "Lane" })); }
     q.push({ ...x }); });
   for (let i = 1; i < q.length; i++) { while (q[i].lon - q[i - 1].lon > 180) q[i].lon -= 360; while (q[i].lon - q[i - 1].lon < -180) q[i].lon += 360; }   // across the date line
   return q;
