@@ -255,7 +255,7 @@ table.t tr:hover td { background: var(--panel-2); }
 .wxmain { display: grid; grid-template-rows: 1fr auto; min-height: 0; min-width: 0; }
 .wxmap { position: relative; min-height: 0; background: var(--panel-2); }
 #wxMapHost > #mapWrap { position: absolute; inset: 0; }
-#wxMapHost .vcard, #wxMapHost .fleetkey { display: none !important; }
+#wxMapHost .vcard, #wxMapHost .fleetkey, #wxMapHost #histBar { display: none !important; }
 #wxMapHost .scrub { left: 14px; }
 #wxMapHost .wxbar { left: 50%; }
 .wxchart { border-top: 1px solid var(--line); padding: 10px 14px 8px; min-height: 120px; }
@@ -352,7 +352,7 @@ dialog p { margin: 0 0 12px; color: var(--fg-2); font-size: 13px; }
         <div class="map-fallback" id="mapFallback" hidden>The map could not load. Check your internet connection, then reload this page.</div>
         <div class="vcard" id="vcard" hidden></div>
         <div class="fleetkey" id="fleetkey" hidden></div>
-        <div class="wxbar"><div class="seg" role="group" aria-label="Weather on map" id="wxBar"></div><div class="wxinfo" id="wxInfo" hidden></div></div>
+        <div class="wxbar"><div class="seg" role="group" aria-label="Weather on map" id="wxBar"></div><div class="seg" role="group" aria-label="Voyage history" id="histBar"></div><div class="wxinfo" id="wxInfo" hidden></div></div>
         <div class="scrub">
           <div class="bar">
             <button class="iconbtn" id="playBtn" title="Play schedule" aria-label="Play schedule">
@@ -987,19 +987,23 @@ function drawRoutes() {
   const list = sel === null ? V : [V[sel]];
   list.forEach(v => {
     const op = sel === null ? 0.55 : 0.95;
-    if (v.signal && v.signal.length > 1) {
-      const tr = v.signal.map(r => [r.lat, r.lon]);
-      L.polyline(tr, { color: v.color, weight: sel === null ? 1.5 : 2.5, opacity: sel === null ? 0.5 : 0.9, dashArray: "1 5", lineCap: "round" }).addTo(layers.routes)
-        .bindTooltip(`${esc(titleCase(v.name))}: actual track from Signal AIS, ${fDd(new Date(sigTime(v.signal[0])))} – ${fDd(new Date(sigTime(v.signal[v.signal.length - 1])))}`, { className: "ptip", sticky: true });
-      if (sel === v.id) v.signal.forEach(r => L.circleMarker([r.lat, r.lon], { radius: 3, color: "#fff", weight: 1, fillColor: v.color, fillOpacity: 1 }).addTo(layers.routes)
-        .bindTooltip(`<b>${r.day}</b> · Signal AIS daily average<br>${r.move}, ${r.state}${r.sog != null ? ` · ${(+r.sog).toFixed(1)} kn` : ""} ${r.heading ? "· " + esc(r.heading) : ""}<br>AIS destination ${esc(r.dest || "–")}${r.eta ? " · ETA " + fDT(new Date(r.eta)) : ""}`, { className: "ptip" }));
+    const hp = histTrack(v);
+    if (hp.length > 1) {
+      L.polyline(hp.map(r => [r.lat, r.lon]), { color: v.color, weight: sel === null ? 1.5 : 2.5, opacity: sel === null ? 0.6 : 0.95, dashArray: "1 5", lineCap: "round" }).addTo(layers.routes)
+        .bindTooltip(`${esc(titleCase(v.name))}: track over the last ${HIST_OPTS.find(o => o[0] === histDays)[1]}, ${fDd(new Date(hp[0].t))} – ${fDd(new Date(hp[hp.length - 1].t))}`, { className: "ptip", sticky: true });
     }
+    if (sel === v.id) hp.filter(r => r.src !== "Port").forEach(x => { const r = x.r;
+      L.circleMarker([x.lat, x.lon], { radius: 3, color: "#fff", weight: 1, fillColor: v.color, fillOpacity: 1 }).addTo(layers.routes)
+        .bindTooltip(x.src === "Signal"
+          ? `<b>${r.day}</b> · Signal AIS daily average<br>${r.move}, ${r.state}${r.sog != null ? ` · ${(+r.sog).toFixed(1)} kn` : ""} ${r.heading ? "· " + esc(r.heading) : ""}<br>AIS destination ${esc(r.dest || "–")}${r.eta ? " · ETA " + fDT(new Date(r.eta)) : ""}`
+          : `<b>${fDT(new Date(x.t))}</b> · Noon report position${r.sog != null ? `<br>${(+r.sog).toFixed(1)} kn` : ""}`, { className: "ptip" }); });
     const segsE = v.segsEff || v.segs;
     segsE.filter(g => g.kind === "port" && g.stop.act === "AIS fix").forEach(g => {
       L.circleMarker([g.stop.lat, g.stop.lon], { radius: 4, color: "#fff", weight: 1.5, fillColor: "#e9a400", fillOpacity: 1 }).addTo(layers.routes)
         .bindTooltip(`<b>${esc(titleCase(v.name))}</b><br>${esc(g.stop.name)}`, { className: "ptip" }); });
     segsE.filter(g => g.kind === "sea").forEach(g => {
       const past = g.t1 && g.t1.getTime() < tNow;
+      if (g.t1 && g.t1.getTime() < histCut()) return;
       L.polyline(g.path, { color: v.color, weight: sel === null ? 2 : 3, opacity: past ? op * 0.5 : op, dashArray: g.est0 ? "6 6" : null }).addTo(layers.routes)
         .on("click", () => select(v.id));
     });
@@ -1096,6 +1100,27 @@ const WAVE = [[0, "#9bd4e8"], [1, "#4fb3d9"], [2, "#3fbf8f"], [3, "#f2c230"], [4
 const scaleColor = (sc, v) => { let c = sc[0][1]; for (const [k, col] of sc) if (v >= k) c = col; return c; };
 const ramp = sc => `linear-gradient(90deg, ${sc.map(([k, c], i) => `${c} ${Math.round(i / (sc.length - 1) * 100)}%`).join(", ")})`;
 
+/* Voyage history: the ship's actual track over the chosen window, up to now (real time). Built from Signal AIS daily
+   averages, past noon-report positions (track_history.json) and the port calls already made. */
+const HIST_OPTS = [[7, "7 days"], [15, "15 days"], [30, "1 month"], [91, "3 months"], [182, "6 months"], [365, "12 months"]];
+let histDays = +LS.get("histDays", 30); if (!HIST_OPTS.some(o => o[0] === histDays)) histDays = 30;
+const histCut = () => Date.now() - histDays * DAY;
+function histTrack(v) {
+  const now = Date.now(), cut = histCut(), p = [];
+  (v.signal || []).forEach(r => p.push({ t: sigTime(r), lat: r.lat, lon: r.lon, src: "Signal", r }));
+  (v.hist || []).forEach(r => p.push({ t: Date.parse(r.t), lat: r.lat, lon: r.lon, src: "Noon", r }));
+  (v.stops || []).forEach(s => { if (s.act === "AIS fix" || s.lat == null) return;
+    const a = s.arr && T(s.arr).getTime(), d = s.dep && T(s.dep).getTime();
+    if (a && a <= now) { p.push({ t: a, lat: s.lat, lon: s.lon, src: "Port", s }); if (d && d <= now) p.push({ t: d, lat: s.lat, lon: s.lon, src: "Port", s }); } });
+  const q = p.filter(x => x.t >= cut && x.t <= now).sort((a, b) => a.t - b.t).map(x => ({ ...x }));
+  for (let i = 1; i < q.length; i++) { while (q[i].lon - q[i - 1].lon > 180) q[i].lon -= 360; while (q[i].lon - q[i - 1].lon < -180) q[i].lon += 360; }   // across the date line
+  return q;
+}
+function renderHistBar() {
+  const bar = document.getElementById("histBar");
+  bar.innerHTML = `<span>History</span>` + HIST_OPTS.map(([d, l]) => `<button data-d="${d}" aria-pressed="${d === histDays}" title="Show the track of the last ${l}">${l}</button>`).join("");
+  bar.querySelectorAll("button").forEach(b => b.onclick = () => { histDays = +b.dataset.d; LS.set("histDays", histDays); renderHistBar(); drawRoutes(); });
+}
 function renderWxBar() {
   const bar = document.getElementById("wxBar");
   bar.innerHTML = `<span>Weather</span>` + WXM.map(([k, l]) => `<button data-w="${k}" aria-pressed="${k === wxMode}">${l}</button>`).join("");
@@ -2063,6 +2088,7 @@ addEventListener("resize", () => { if (!document.getElementById("v-sched").hidde
 updateFixes();
 initMap();
 renderWxBar();
+renderHistBar();
 refresh(true);
 applyWxMode();
 connectAis();

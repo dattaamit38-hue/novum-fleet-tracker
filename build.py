@@ -534,6 +534,22 @@ def build():
             charter=dict(delivery=c.get("delivery"), earliest=parse_charter_date(c.get("earliest")),
                          latest=parse_charter_date(c.get("latest")),
                          earliest_raw=c.get("earliest"), latest_raw=c.get("latest")) if c else None))
+    # Voyage history: every noon-report position used, kept in track_history.json (positions only, committed).
+    hist_path = HERE / "track_history.json"
+    try:
+        hist = json.loads(hist_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        hist = {}
+    for k, n in NOON_REPORTS.items():
+        if n.get("lat") is None or n.get("lon") is None or not n.get("time"):
+            continue
+        lst = hist.setdefault(k.upper(), [])
+        if not any(p["t"] == n["time"] for p in lst):
+            lst.append(dict(t=n["time"], lat=round(n["lat"], 3), lon=round(n["lon"], 3), sog=n.get("sog"), src="Noon"))
+        lst.sort(key=lambda p: p["t"])
+    hist_path.write_text(json.dumps(hist, indent=0), encoding="utf-8")
+    for v in out:
+        v["hist"] = hist.get(v["name"].upper(), [])
     data = dict(report_date=rd.isoformat(), speed_kn=SPEED_KN, source=XLSX.name, notes=NOTES, signal_file=sig_file, ops_source=ops_src, ops=ops,
                 generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vessels=out)
     tpl = (HERE / "template.html").read_text()
