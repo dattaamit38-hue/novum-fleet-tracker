@@ -533,20 +533,59 @@ const LAND = [
   [[39.95,2.6],[39.9,3.2],[39.3,3.05],[39.55,2.35]], [[39.1,1.3],[39.1,1.6],[38.85,1.55],[38.9,1.2]],                         // Mallorca, Ibiza
 ];
 const inRiver = p => p[0] > -3.7 && p[0] < 0.4 && p[1] > -60.3 && p[1] < -50.9;   // Amazon: always follow the river lane
-function crossesLand(A, B) {
-  const inPoly = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [yi, xi] = poly[i], [yj, xj] = poly[j];
-    if ((yi > p[0]) !== (yj > p[0]) && p[1] < (xj - xi) * (p[0] - yi) / (yj - yi) + xi) c = !c; } return c; };
-  const cross = (p1, p2, p3, p4) => { const d = (a, b, c) => (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-    const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
-    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); };
-  return LAND.some(poly => {
-    const lats = poly.map(q => q[0]), lons = poly.map(q => q[1]);
-    if (Math.max(A[0], B[0]) < Math.min(...lats) || Math.min(A[0], B[0]) > Math.max(...lats) ||
-        Math.max(A[1], B[1]) < Math.min(...lons) || Math.min(A[1], B[1]) > Math.max(...lons)) return false;
-    if (inPoly(A, poly) || inPoly(B, poly)) return true;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (cross(A, B, poly[j], poly[i])) return true;
+function inPoly(p, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+  const [yi, xi] = poly[i], [yj, xj] = poly[j];
+  if ((yi > p[0]) !== (yj > p[0]) && p[1] < (xj - xi) * (p[0] - yi) / (yj - yi) + xi) c = !c; } return c; }
+function segCross(p1, p2, p3, p4) { const d = (a, b, c) => (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+  const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
+  return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); }
+const LAND_BOX = LAND.map(poly => { const la = poly.map(q => q[0]), lo = poly.map(q => q[1]);
+  return [Math.min(...la), Math.max(...la), Math.min(...lo), Math.max(...lo)]; });
+const boxHit = (b, A, B, m = 0) => !(Math.max(A[0], B[0]) < b[0] - m || Math.min(A[0], B[0]) > b[1] + m || Math.max(A[1], B[1]) < b[2] - m || Math.min(A[1], B[1]) > b[3] + m);
+function segLand(A, B, polys) {   // does the straight segment touch land (of the given polygons)?
+  return polys.some(k => { const poly = LAND[k]; if (!boxHit(LAND_BOX[k], A, B)) return false;
+    if (inPoly(A, poly) || inPoly(B, poly) || inPoly([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], poly)) return true;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (segCross(A, B, poly[j], poly[i])) return true;
     return false; });
+}
+const ALL_LAND = LAND.map((_, k) => k);
+const crossesLand = (A, B) => segLand(A, B, ALL_LAND);
+/* Corner points just off each coastline (about 4 nm out). The shortest way round land bends only at these. */
+const OFF = 0.07;
+const LAND_CORNERS = LAND.map(poly => poly.map((v, i) => {
+  const p = poly[(i + poly.length - 1) % poly.length], n = poly[(i + 1) % poly.length];
+  const u = (a, b) => { const x = a[0] - b[0], y = a[1] - b[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+  const u1 = u(v, p), u2 = u(v, n); let b = [u1[0] + u2[0], u1[1] + u2[1]]; const l = Math.hypot(b[0], b[1]);
+  if (l < 1e-6) return null; b = [b[0] / l, b[1] / l];
+  const c = [v[0] + OFF * b[0], v[1] + OFF * b[1]];
+  return LAND.some(q => inPoly(c, q)) ? null : c;      // reflex (inward) corners are never on a shortest path
+}).filter(Boolean));
+function offLand(p, polys) {     // a position that the coarse outline puts on land: move it just off the nearest coast
+  for (const k of polys) { const poly = LAND[k]; if (!inPoly(p, poly)) continue;
+    let best = null;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[j], b = poly[i];
+      const bx = b[0] - a[0], by = b[1] - a[1], L2 = bx * bx + by * by;
+      const f = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * bx + (p[1] - a[1]) * by) / L2)) : 0;
+      const q = [a[0] + f * bx, a[1] + f * by], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (!best || d < best.d) best = { q, d }; }
+    const dx = best.q[0] - p[0], dy = best.q[1] - p[1], l = Math.hypot(dx, dy) || 1;
+    return [best.q[0] + OFF * dx / l, best.q[1] + OFF * dy / l]; }
+  return p;
+}
+function aroundLand(A, B) {     // shortest path from A to B that stays off land: [] if none found
+  const polys = ALL_LAND.filter(k => boxHit(LAND_BOX[k], A, B, 3));
+  const A2 = offLand(A, polys), B2 = offLand(B, polys);
+  const pts = [A2, B2]; polys.forEach(k => LAND_CORNERS[k].forEach(c => pts.push(c)));
+  const n = pts.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
+  const vis = new Map(), see = (i, j) => { const k = i < j ? i * n + j : j * n + i; if (!vis.has(k)) vis.set(k, !segLand(pts[i], pts[j], polys)); return vis.get(k); };
+  dist[0] = 0;
+  for (;;) { let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || u === 1) break; done[u] = true;
+    for (let v = 0; v < n; v++) if (!done[v] && v !== u) { const w = nmDist(pts[u], pts[v]);
+      if (dist[u] + w < dist[v] && see(u, v)) { dist[v] = dist[u] + w; prev[v] = u; } } }
+  if (dist[1] === Infinity) return [];
+  const chain = []; for (let v = 1; v >= 0; v = prev[v]) chain.unshift(pts[v]);
+  return chain.filter(q => nmDist(q, A) > 1 && nmDist(q, B) > 1);
 }
 const SEA = (() => {
   const wrap = lon => ((lon + 540) % 360) - 180;
@@ -579,10 +618,13 @@ const SEA = (() => {
   function path(A, B) {     // points to insert between A and B ([] = straight line is fine)
     const direct = nmDist(A, B);
     if (direct < 30 || !edges.length) return [];
-    const river = inRiver(A) && inRiver(B);
-    if (!river && !crossesLand(A, B)) return [];          // open water: the straight line is right
     const k = A[0].toFixed(2) + A[1].toFixed(2) + B[0].toFixed(2) + B[1].toFixed(2);
     if (memo.has(k)) return memo.get(k);
+    const river = inRiver(A) && inRiver(B);
+    if (!river) {                                          // open water: straight line; otherwise just clear the coast
+      const out = crossesLand(A, B) ? aroundLand(A, B) : [];
+      memo.set(k, out); return out;
+    }
     let out = [];
     const pa = project(A), pb = project(B);
     if (pa && pb && pa.d < 250 && pb.d < 250 && !(pa.e === pb.e)) {
@@ -590,7 +632,7 @@ const SEA = (() => {
       let end = -1, tot = Infinity;
       pb.e.forEach(n => { const t = dist[n] + nmDist(nodes[n], pb.q); if (t < tot) { tot = t; end = n; } });
       tot += pa.d + pb.d;
-      // The straight line crosses land: go round by the sea lanes.
+      // On the Amazon: follow the river lane.
       if (end >= 0 && tot <= 2 * direct + 150) {
         const chain = []; for (let n = end; n >= 0; n = prev[n]) chain.unshift(nodes[n]);
         out = [pa.q, ...chain, pb.q].filter(q => nmDist(q, A) > 5 && nmDist(q, B) > 5);
