@@ -509,157 +509,6 @@ function bearing(a, b) {
 const pathNm = p => { let d = 0; for (let i = 0; i < p.length - 1; i++) d += nmDist(p[i], p[i + 1]); return d; };
 /* Sea-lane network (all waypoint routes) used to draw past tracks around land: between two reported positions the
    dotted line follows the nearest lanes rather than a straight line. Longitudes are kept in -180..180 here. */
-/* Coarse land outlines [lat, lon] for the trading area. Only used to tell whether a straight line between two
-   reported positions would cross land; not drawn. */
-const LAND = [
-  [[18.52,-67.27],[18.5,-66.0],[18.4,-65.6],[18.2,-65.6],[17.95,-65.9],[17.93,-66.5],[17.95,-67.2],[18.1,-67.22]],            // Puerto Rico
-  [[19.9,-72.8],[19.95,-71.6],[19.75,-70.0],[19.3,-69.2],[18.6,-68.35],[18.2,-68.6],[18.2,-69.6],[18.4,-70.5],[18.15,-71.1],
-   [17.6,-71.4],[18.0,-72.0],[18.2,-73.3],[18.1,-74.45],[18.6,-74.4],[18.65,-72.8],[19.1,-72.8],[19.65,-73.4]],               // Hispaniola
-  [[21.85,-84.95],[22.7,-84.0],[23.15,-82.0],[23.2,-80.5],[22.6,-78.3],[21.5,-76.0],[21.1,-75.6],[20.6,-74.2],[20.0,-74.6],
-   [19.85,-77.7],[20.7,-78.0],[21.6,-79.6],[21.75,-81.4],[22.0,-82.5],[21.9,-84.0]],                                         // Cuba
-  [[18.5,-78.35],[18.5,-76.5],[18.0,-76.2],[17.85,-76.9],[17.95,-77.8],[18.25,-78.35]],                                       // Jamaica
-  [[10.85,-61.0],[10.8,-60.9],[10.1,-61.0],[10.05,-61.9],[10.7,-61.6]],                                                       // Trinidad
-  [[11.35,-60.5],[11.15,-60.85],[11.3,-60.8]], [[12.25,-61.6],[12.0,-61.6],[12.05,-61.8]],                                    // Tobago, Grenada
-  [[13.38,-61.15],[13.15,-61.1],[13.2,-61.28]], [[14.1,-60.95],[13.7,-60.9],[13.8,-61.1]],                                    // St Vincent, St Lucia
-  [[13.33,-59.63],[13.05,-59.45],[13.1,-59.65]], [[14.9,-61.2],[14.4,-60.8],[14.4,-61.1],[14.8,-61.25]],                      // Barbados, Martinique
-  [[15.65,-61.45],[15.2,-61.25],[15.25,-61.4]], [[16.5,-61.5],[16.35,-61.0],[15.95,-61.3],[16.0,-61.8],[16.35,-61.8]],        // Dominica, Guadeloupe
-  [[17.15,-61.7],[17.0,-61.7],[17.05,-61.9]], [[17.78,-64.6],[17.7,-64.9],[17.7,-64.55]],                                    // Antigua, St Croix
-  [[30.7,-81.4],[29.0,-80.9],[27.0,-80.05],[25.2,-80.4],[25.1,-81.1],[26.0,-81.75],[27.8,-82.7],[29.1,-82.8],[30.0,-84.0],
-   [30.4,-86.5],[31,-86.5],[31,-81.5]],                                                                                        // Florida
-  [[21.6,-87.1],[20.5,-86.9],[18.3,-87.8],[17.5,-88.3],[16.0,-88.6],[16.0,-91],[18.6,-91.3],[20.8,-90.4],[21.3,-89.6],[21.5,-88.3]], // Yucatan
-  [[8.5,-76.8],[9.5,-75.7],[11.0,-74.8],[11.4,-73.0],[12.4,-71.7],[11.6,-70.0],[10.7,-68.3],[10.5,-66.0],[10.1,-64.5],[10.7,-62.0],
-   [10.0,-61.0],[8.6,-60.0],[7.5,-58.5],[6.8,-58.1],[5.9,-55.2],[5.7,-54.0],[4.5,-51.6],[2.0,-50.0],[0.0,-50.4],[-1.0,-48.5],
-   [-2.5,-44],[-5,-36],[-10,-36],[-10,-75],[1,-79],[8,-77.5]],                                                               // South America (north)
-  [[39.95,2.6],[39.9,3.2],[39.3,3.05],[39.55,2.35]], [[39.1,1.3],[39.1,1.6],[38.85,1.55],[38.9,1.2]],                         // Mallorca, Ibiza
-];
-const inRiver = p => p[0] > -3.7 && p[0] < 0.4 && p[1] > -60.3 && p[1] < -50.9;   // Amazon: always follow the river lane
-function inPoly(p, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-  const [yi, xi] = poly[i], [yj, xj] = poly[j];
-  if ((yi > p[0]) !== (yj > p[0]) && p[1] < (xj - xi) * (p[0] - yi) / (yj - yi) + xi) c = !c; } return c; }
-function segCross(p1, p2, p3, p4) { const d = (a, b, c) => (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-  const d1 = d(p3, p4, p1), d2 = d(p3, p4, p2), d3 = d(p1, p2, p3), d4 = d(p1, p2, p4);
-  return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); }
-const LAND_BOX = LAND.map(poly => { const la = poly.map(q => q[0]), lo = poly.map(q => q[1]);
-  return [Math.min(...la), Math.max(...la), Math.min(...lo), Math.max(...lo)]; });
-const boxHit = (b, A, B, m = 0) => !(Math.max(A[0], B[0]) < b[0] - m || Math.min(A[0], B[0]) > b[1] + m || Math.max(A[1], B[1]) < b[2] - m || Math.min(A[1], B[1]) > b[3] + m);
-function segLand(A, B, polys) {   // does the straight segment touch land (of the given polygons)?
-  return polys.some(k => { const poly = LAND[k]; if (!boxHit(LAND_BOX[k], A, B)) return false;
-    if (inPoly(A, poly) || inPoly(B, poly) || inPoly([(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], poly)) return true;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) if (segCross(A, B, poly[j], poly[i])) return true;
-    return false; });
-}
-const ALL_LAND = LAND.map((_, k) => k);
-const crossesLand = (A, B) => segLand(A, B, ALL_LAND);
-/* Corner points just off each coastline (about 4 nm out). The shortest way round land bends only at these. */
-const OFF = 0.07;
-const LAND_CORNERS = LAND.map(poly => poly.map((v, i) => {
-  const p = poly[(i + poly.length - 1) % poly.length], n = poly[(i + 1) % poly.length];
-  const u = (a, b) => { const x = a[0] - b[0], y = a[1] - b[1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
-  const u1 = u(v, p), u2 = u(v, n); let b = [u1[0] + u2[0], u1[1] + u2[1]]; const l = Math.hypot(b[0], b[1]);
-  if (l < 1e-6) return null; b = [b[0] / l, b[1] / l];
-  const c = [v[0] + OFF * b[0], v[1] + OFF * b[1]];
-  return LAND.some(q => inPoly(c, q)) ? null : c;      // reflex (inward) corners are never on a shortest path
-}).filter(Boolean));
-function offLand(p, polys) {     // a position that the coarse outline puts on land: move it just off the nearest coast
-  for (const k of polys) { const poly = LAND[k]; if (!inPoly(p, poly)) continue;
-    let best = null;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[j], b = poly[i];
-      const bx = b[0] - a[0], by = b[1] - a[1], L2 = bx * bx + by * by;
-      const f = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * bx + (p[1] - a[1]) * by) / L2)) : 0;
-      const q = [a[0] + f * bx, a[1] + f * by], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (!best || d < best.d) best = { q, d }; }
-    const dx = best.q[0] - p[0], dy = best.q[1] - p[1], l = Math.hypot(dx, dy) || 1;
-    return [best.q[0] + OFF * dx / l, best.q[1] + OFF * dy / l]; }
-  return p;
-}
-function aroundLand(A, B) {     // shortest path from A to B that stays off land: [] if none found
-  const polys = ALL_LAND.filter(k => boxHit(LAND_BOX[k], A, B, 3));
-  const A2 = offLand(A, polys), B2 = offLand(B, polys);
-  const pts = [A2, B2]; polys.forEach(k => LAND_CORNERS[k].forEach(c => pts.push(c)));
-  const n = pts.length, dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
-  const vis = new Map(), see = (i, j) => { const k = i < j ? i * n + j : j * n + i; if (!vis.has(k)) vis.set(k, !segLand(pts[i], pts[j], polys)); return vis.get(k); };
-  dist[0] = 0;
-  for (;;) { let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
-    if (u < 0 || u === 1) break; done[u] = true;
-    for (let v = 0; v < n; v++) if (!done[v] && v !== u) { const w = nmDist(pts[u], pts[v]);
-      if (dist[u] + w < dist[v] && see(u, v)) { dist[v] = dist[u] + w; prev[v] = u; } } }
-  if (dist[1] === Infinity) return [];
-  const chain = []; for (let v = 1; v >= 0; v = prev[v]) chain.unshift(pts[v]);
-  return chain.filter(q => nmDist(q, A) > 1 && nmDist(q, B) > 1);
-}
-const SEA = (() => {
-  const wrap = lon => ((lon + 540) % 360) - 180;
-  const nodes = [], keys = new Map(), adj = [], edges = [];
-  const id = (la, lo) => { lo = wrap(lo); const k = la.toFixed(2) + "," + lo.toFixed(2);
-    if (!keys.has(k)) { keys.set(k, nodes.length); nodes.push([la, lo]); adj.push([]); } return keys.get(k); };
-  const link = (a, b) => { if (a === b) return; const w = nmDist(nodes[a], nodes[b]); adj[a].push([b, w]); adj[b].push([a, w]); edges.push([a, b]); };
-  (DATA.sea_net || []).forEach(pl => { for (let i = 1; i < pl.length; i++) link(id(pl[i - 1][0], pl[i - 1][1]), id(pl[i][0], pl[i][1])); });
-  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) if (nmDist(nodes[i], nodes[j]) < 25) link(i, j);   // junctions
-  function project(p) {     // nearest point on any lane: {e, q, d}
-    let best = null;
-    edges.forEach(e => { const a = nodes[e[0]], b = nodes[e[1]], c = Math.cos(rad((a[0] + b[0]) / 2));
-      const bx = wrap(b[1] - a[1]) * c, by = b[0] - a[0], px = wrap(p[1] - a[1]) * c, py = p[0] - a[0];
-      const L2 = bx * bx + by * by, f = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
-      const q = [a[0] + f * by, wrap(a[1] + f * wrap(b[1] - a[1]))];
-      const d = nmDist(p, q); if (!best || d < best.d) best = { e, q, d }; });
-    return best;
-  }
-  function dijkstra(starts) {   // starts: [[node, dist]]
-    const dist = new Float64Array(nodes.length).fill(Infinity), prev = new Int32Array(nodes.length).fill(-1), heap = [];
-    const push = (n, d) => { heap.push([d, n]); let i = heap.length - 1; while (i > 0) { const pI = (i - 1) >> 1; if (heap[pI][0] <= heap[i][0]) break; [heap[pI], heap[i]] = [heap[i], heap[pI]]; i = pI; } };
-    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i;
-      if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-    starts.forEach(([n, d]) => { if (d < dist[n]) { dist[n] = d; push(n, d); } });
-    while (heap.length) { const [d, n] = pop(); if (d > dist[n]) continue;
-      adj[n].forEach(([m, w]) => { if (d + w < dist[m]) { dist[m] = d + w; prev[m] = n; push(m, d + w); } }); }
-    return { dist, prev };
-  }
-  const memo = new Map();
-  function path(A, B) {     // points to insert between A and B ([] = straight line is fine)
-    const direct = nmDist(A, B);
-    if (direct < 30 || !edges.length) return [];
-    const k = A[0].toFixed(2) + A[1].toFixed(2) + B[0].toFixed(2) + B[1].toFixed(2);
-    if (memo.has(k)) return memo.get(k);
-    const river = inRiver(A) && inRiver(B);
-    if (!river) {                                          // open water: straight line; otherwise just clear the coast
-      const out = crossesLand(A, B) ? aroundLand(A, B) : [];
-      memo.set(k, out); return out;
-    }
-    let out = [];
-    const pa = project(A), pb = project(B);
-    if (pa && pb && pa.d < 250 && pb.d < 250 && !(pa.e === pb.e)) {
-      const { dist, prev } = dijkstra(pa.e.map(n => [n, nmDist(pa.q, nodes[n])]));
-      let end = -1, tot = Infinity;
-      pb.e.forEach(n => { const t = dist[n] + nmDist(nodes[n], pb.q); if (t < tot) { tot = t; end = n; } });
-      tot += pa.d + pb.d;
-      // On the Amazon: follow the river lane.
-      if (end >= 0 && tot <= 2 * direct + 150) {
-        const chain = []; for (let n = end; n >= 0; n = prev[n]) chain.unshift(nodes[n]);
-        out = [pa.q, ...chain, pb.q].filter(q => nmDist(q, A) > 5 && nmDist(q, B) > 5);
-      }
-    }
-    memo.set(k, out); return out;
-  }
-  function lanes(A, B) {    // like the ship's own route, but on any waypoint lane near both positions; null if none
-    const direct = nmDist(A, B), pa = project(A), pb = project(B);
-    if (!pa || !pb || pa.d > 60 || pb.d > 60 || direct < 20) return null;
-    let chain;
-    if (pa.e === pb.e) chain = [];
-    else {
-      const { dist, prev } = dijkstra(pa.e.map(n => [n, nmDist(pa.q, nodes[n])]));
-      let end = -1, tot = Infinity;
-      pb.e.forEach(n => { const t = dist[n] + nmDist(nodes[n], pb.q); if (t < tot) { tot = t; end = n; } });
-      if (end < 0 || tot > 1.6 * direct + 60) return null;
-      chain = []; for (let n = end; n >= 0; n = prev[n]) chain.unshift(nodes[n]);
-    }
-    const sub = [pa.q, ...chain, pb.q], cum = [0];
-    for (let i = 1; i < sub.length; i++) cum.push(cum[i - 1] + nmDist(sub[i - 1], sub[i]));
-    const span = cum[cum.length - 1] || 1, oA = [A[0] - pa.q[0], wrap(A[1] - pa.q[1])], oB = [B[0] - pb.q[0], wrap(B[1] - pb.q[1])];
-    return sub.slice(1, -1).map((x, i) => { const f = cum[i + 1] / span;
-      return [x[0] + (1 - f) * oA[0] + f * oB[0], x[1] + (1 - f) * oA[1] + f * oB[1]]; });
-  }
-  return { path, lanes };
-})();
 function along(path, f) {   // point and heading at fraction f of the path length
   const seg = []; let tot = 0;
   for (let i = 0; i < path.length - 1; i++) { const d = nmDist(path[i], path[i + 1]); seg.push(d); tot += d; }
@@ -1140,16 +989,6 @@ function drawRoutes() {
   const list = sel === null ? V : [V[sel]];
   list.forEach(v => {
     const op = sel === null ? 0.55 : 0.95;
-    const hp = histTrack(v);
-    if (hp.length > 1) {
-      L.polyline(hp.map(r => [r.lat, r.lon]), { color: v.color, weight: sel === null ? 1.5 : 2.5, opacity: sel === null ? 0.6 : 0.95, dashArray: "1 5", lineCap: "round" }).addTo(layers.routes)
-        .bindTooltip(`${esc(titleCase(v.name))}: track over the last ${HIST_OPTS.find(o => o[0] === histDays)[1]}, ${fDd(new Date(hp[0].t))} – ${fDd(new Date(hp[hp.length - 1].t))}`, { className: "ptip", sticky: true });
-    }
-    if (sel === v.id) hp.filter(r => r.src !== "Port" && r.src !== "Lane").forEach(x => { const r = x.r;
-      L.circleMarker([x.lat, x.lon], { radius: 3, color: "#fff", weight: 1, fillColor: v.color, fillOpacity: 1 }).addTo(layers.routes)
-        .bindTooltip(x.src === "Signal"
-          ? `<b>${r.day}</b> · Signal AIS daily average<br>${r.move}, ${r.state}${r.sog != null ? ` · ${(+r.sog).toFixed(1)} kn` : ""} ${r.heading ? "· " + esc(r.heading) : ""}<br>AIS destination ${esc(r.dest || "–")}${r.eta ? " · ETA " + fDT(new Date(r.eta)) : ""}`
-          : `<b>${fDT(new Date(x.t))}</b> · Noon report position${r.sog != null ? `<br>${(+r.sog).toFixed(1)} kn` : ""}`, { className: "ptip" }); });
     const segsE = v.segsEff || v.segs;
     segsE.filter(g => g.kind === "port" && g.stop.act === "AIS fix").forEach(g => {
       L.circleMarker([g.stop.lat, g.stop.lon], { radius: 4, color: "#fff", weight: 1.5, fillColor: "#e9a400", fillOpacity: 1 }).addTo(layers.routes)
@@ -1253,74 +1092,13 @@ const WAVE = [[0, "#9bd4e8"], [1, "#4fb3d9"], [2, "#3fbf8f"], [3, "#f2c230"], [4
 const scaleColor = (sc, v) => { let c = sc[0][1]; for (const [k, col] of sc) if (v >= k) c = col; return c; };
 const ramp = sc => `linear-gradient(90deg, ${sc.map(([k, c], i) => `${c} ${Math.round(i / (sc.length - 1) * 100)}%`).join(", ")})`;
 
-/* Voyage history: the ship's actual track over the chosen window, up to now (real time). Built from Signal AIS daily
-   averages, past noon-report positions (track_history.json) and the port calls already made. */
+/* Voyage history: how far back the planned route legs (solid lines) are drawn. */
 const HIST_OPTS = [[7, "7 days"], [15, "15 days"], [30, "1 month"], [91, "3 months"], [182, "6 months"], [365, "12 months"]];
 let histDays = +LS.get("histDays", 30); if (!HIST_OPTS.some(o => o[0] === histDays)) histDays = 30;
 const histCut = () => Date.now() - histDays * DAY;
-/* Between two reported positions, follow the ship's own planned route (the solid line) when both positions lie
-   near it: take the stretch of route between them and bend it gently so it passes exactly through both positions. */
-const wrapLon = lon => ((lon + 540) % 360) - 180;
-function planLine(v) {
-  if (v._plan) return v._plan;
-  const pts = [];   // {p:[lat,lon], s: nm along, t: ms}
-  (v.segs || []).filter(g => g.kind === "sea" && g.path && g.path.length > 1 && !g.direct).forEach(g => {
-    const len = pathNm(g.path) || 1, t0 = g.t0 ? g.t0.getTime() : null, t1 = g.t1 ? g.t1.getTime() : t0;
-    let acc = 0;
-    g.path.forEach((q, i) => { if (i) acc += nmDist(g.path[i - 1], q);
-      const last = pts[pts.length - 1], s0 = last ? last.s : 0;
-      if (i === 0 && last && nmDist(last.p, q) < 1) return;
-      pts.push({ p: q, s: s0 + (i === 0 ? (last ? nmDist(last.p, q) : 0) : nmDist(g.path[i - 1], q)), t: t0 != null ? t0 + (t1 - t0) * acc / len : null }); });
-  });
-  return (v._plan = pts);
-}
-function projectPlan(line, P, tP) {
-  let best = null;
-  for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], c = Math.cos(rad((a.p[0] + b.p[0]) / 2));
-    const bx = wrapLon(b.p[1] - a.p[1]) * c, by = b.p[0] - a.p[0], px = wrapLon(P[1] - a.p[1]) * c, py = P[0] - a.p[0];
-    const L2 = bx * bx + by * by, f = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
-    const q = [a.p[0] + f * by, a.p[1] + f * wrapLon(b.p[1] - a.p[1])], d = nmDist(P, q);
-    const tq = a.t != null && b.t != null ? a.t + f * (b.t - a.t) : null;
-    const cost = d + (tq != null && tP != null ? 4 * Math.abs(tP - tq) / DAY : 0);    // a little weight on timing for round trips
-    if (!best || cost < best.cost) best = { i, q, d, s: a.s + f * (b.s - a.s), cost }; }
-  return best;
-}
-function followPlan(v, A, B) {   // points between A and B along the planned route, or null
-  const line = planLine(v); if (line.length < 2) return null;
-  const pa = projectPlan(line, [A.lat, A.lon], A.t), pb = projectPlan(line, [B.lat, B.lon], B.t);
-  const direct = nmDist([A.lat, A.lon], [B.lat, B.lon]);
-  if (direct < 15 || !pa || !pb || pa.d > 120 || pb.d > 120 || pb.s <= pa.s) return null;
-  if (pb.s - pa.s > 3 * direct + 100) return null;
-  const sub = [{ p: pa.q, s: pa.s }]; for (let i = pa.i; i < pb.i; i++) sub.push(line[i]); sub.push({ p: pb.q, s: pb.s });
-  const oA = [A.lat - pa.q[0], wrapLon(A.lon - pa.q[1])], oB = [B.lat - pb.q[0], wrapLon(B.lon - pb.q[1])], span = (pb.s - pa.s) || 1;
-  return sub.slice(1, -1).map(x => { const f = (x.s - pa.s) / span;
-    return [x.p[0] + (1 - f) * oA[0] + f * oB[0], x.p[1] + (1 - f) * oA[1] + f * oB[1]]; });
-}
-function histTrack(v) {
-  const now = Date.now(), cut = histCut(), p = [];
-  (v.signal || []).forEach(r => p.push({ t: sigTime(r), lat: r.lat, lon: r.lon, src: "Signal", r }));
-  (v.hist || []).forEach(r => p.push({ t: Date.parse(r.t), lat: r.lat, lon: r.lon, src: "Noon", r }));
-  (v.stops || []).forEach(s => { if (s.act === "AIS fix" || s.lat == null) return;
-    const a = s.arr && T(s.arr).getTime(), d = s.dep && T(s.dep).getTime();
-    if (a && a <= now) { p.push({ t: a, lat: s.lat, lon: s.lon, src: "Port", s }); if (d && d <= now) p.push({ t: d, lat: s.lat, lon: s.lon, src: "Port", s }); } });
-  const all = p.filter(x => x.t <= now).sort((a, b) => a.t - b.t);
-  // Port calls come from the schedule (planned times). Drop any that the ship's reported positions contradict,
-  // i.e. it could not have been there at that time (over 16 kn needed from the nearest report before or after).
-  const fixes = all.filter(x => x.src !== "Port");
-  const ok = x => { if (x.src !== "Port") return true;
-    const before = fixes.filter(f => f.t <= x.t).pop(), after = fixes.find(f => f.t > x.t);
-    return [before, after].every(f => !f || nmDist([f.lat, f.lon], [x.lat, x.lon]) <= 16 * Math.max(1, Math.abs(x.t - f.t) / HOUR)); };
-  const pts = all.filter(x => x.t >= cut && ok(x));
-  const q = [];
-  pts.forEach((x, i) => { if (i) { const a = pts[i - 1];
-      (followPlan(v, a, x) || SEA.lanes([a.lat, a.lon], [x.lat, x.lon]) || SEA.path([a.lat, a.lon], [x.lat, x.lon])).forEach(w => q.push({ t: a.t, lat: w[0], lon: w[1], src: "Lane" })); }
-    q.push({ ...x }); });
-  for (let i = 1; i < q.length; i++) { while (q[i].lon - q[i - 1].lon > 180) q[i].lon -= 360; while (q[i].lon - q[i - 1].lon < -180) q[i].lon += 360; }   // across the date line
-  return q;
-}
 function renderHistBar() {
   const bar = document.getElementById("histBar");
-  bar.innerHTML = `<span>History</span>` + HIST_OPTS.map(([d, l]) => `<button data-d="${d}" aria-pressed="${d === histDays}" title="Show the track of the last ${l}">${l}</button>`).join("");
+  bar.innerHTML = `<span>History</span>` + HIST_OPTS.map(([d, l]) => `<button data-d="${d}" aria-pressed="${d === histDays}" title="Show route legs from the last ${l}">${l}</button>`).join("");
   bar.querySelectorAll("button").forEach(b => b.onclick = () => { histDays = +b.dataset.d; LS.set("histDays", histDays); renderHistBar(); drawRoutes(); });
 }
 function renderWxBar() {

@@ -534,35 +534,8 @@ def build():
             charter=dict(delivery=c.get("delivery"), earliest=parse_charter_date(c.get("earliest")),
                          latest=parse_charter_date(c.get("latest")),
                          earliest_raw=c.get("earliest"), latest_raw=c.get("latest")) if c else None))
-    # Voyage history: every noon-report position used, kept in track_history.json (positions only, committed).
-    hist_path = HERE / "track_history.json"
-    try:
-        hist = json.loads(hist_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        hist = {}
-    for k, n in NOON_REPORTS.items():
-        if n.get("lat") is None or n.get("lon") is None or not n.get("time"):
-            continue
-        lst = hist.setdefault(k.upper(), [])
-        if not any(p["t"] == n["time"] for p in lst):
-            lst.append(dict(t=n["time"], lat=round(n["lat"], 3), lon=round(n["lon"], 3), sog=n.get("sog"), src="Noon"))
-        lst.sort(key=lambda p: p["t"])
-    hist_path.write_text(json.dumps(hist, indent=0), encoding="utf-8")
-    for v in out:
-        v["hist"] = hist.get(v["name"].upper(), [])
-    # Sea-lane network for drawing past tracks: every waypoint route, so the dotted history line between two
-    # reported positions follows open water instead of cutting across land.
-    sea_net, seen = [], set()
-    extra = [  # lanes no route uses yet: Caribbean side of the Lesser Antilles, Antigua to the Virgin Islands
-        [(12.0, -62.05), (13.0, -61.6), (13.8, -61.3), (14.6, -61.35), (15.4, -61.6), (16.1, -62.0), (16.9, -62.1), (17.3, -62.6),
-         (17.6, -63.5), (17.69, -64.74)],
-        [(17.0, -61.9), (16.9, -62.1)]]
-    for pth in list(ROUTES.values()) + extra:
-        key = tuple((round(la, 3), round(lo, 3)) for la, lo in pth)
-        if key not in seen and tuple(reversed(key)) not in seen:
-            seen.add(key); sea_net.append([list(x) for x in key])
     data = dict(report_date=rd.isoformat(), speed_kn=SPEED_KN, source=XLSX.name, notes=NOTES, signal_file=sig_file, ops_source=ops_src, ops=ops,
-                generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vessels=out, sea_net=sea_net)
+                generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), vessels=out)
     tpl = (HERE / "template.html").read_text()
     def write(name, d):
         html = tpl.replace("/*__DATA__*/null", json.dumps(d, separators=(",", ":"), default=str))
