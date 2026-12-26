@@ -1,0 +1,65 @@
+{
+ "updated": "2026-12-26T20:32:08Z",
+ "status": "ok",
+ "positions_this_run": 0,
+ "listen_seconds": 1500,
+ "feed_check_houston_15s": 1,
+ "ships": {
+  "MONARCA 1": {
+   "mmsi": "668116517",
+   "lat": 13.93797,
+   "lon": -61.33456,
+   "sog": 10.9,
+   "cog": 311.9,
+   "hdg": 312,
+   "nav": "Under way using engine",
+   "time": "2026-12-15T16:40:54Z",
+   "dest": "CHAGUARAMAS TRINIDAD",
+   "draught": 0,
+   "imo": 946040900,
+   "eta": "05 Dec 07:00 UTC"
+  },
+  "HIGH CHALLENGE": {
+   "mmsi": "636017622",
+   "lat": 41.098481666666665,
+   "lon": 2.5284566666666666,
+   "sog": 12,
+   "cog": 122.3,
+   "hdg": 121,
+   "nav": "Under way using engine",
+   "time": "2026-12-23T07:54:50Z",
+   "dest": "BARCELONA",
+   "draught": 10.1,
+   "imo": 9740586,
+   "eta": "13 Dec 21:00 UTC"
+  },
+  "ASOPOS": {
+   "mmsi": "636012767",
+   "lat": 40.487899999999996,
+   "lon": -73.70251666666667,
+   "sog": 5,
+   "cog": 226,
+   "hdg": 222,
+   "nav": "Under way using engine",
+   "time": "2026-12-23T07:53:15Z",
+   "dest": "PRGUY - USNYC",
+   "draught": 7.6,
+   "imo": 9309253,
+   "eta": "14 Dec 00:01 UTC"
+  },
+  "VALLE BIANCA": {
+   "mmsi": "215070000",
+   "lat": 17.71898333333333,
+   "lon": -63.17465,
+   "sog": 12.9,
+   "cog": 154,
+   "hdg": 150,
+   "nav": "Under way using engine",
+   "time": "2026-12-17T11:27:49Z",
+   "dest": "BQ EUX",
+   "draught": 7.3,
+   "imo": 9387580,
+   "eta": "14 Dec 01:00 UTC"
+  }
+ }
+}
