@@ -509,6 +509,14 @@ function bearing(a, b) {
 const pathNm = p => { let d = 0; for (let i = 0; i < p.length - 1; i++) d += nmDist(p[i], p[i + 1]); return d; };
 /* Sea-lane network (all waypoint routes) used to draw past tracks around land: between two reported positions the
    dotted line follows the nearest lanes rather than a straight line. Longitudes are kept in -180..180 here. */
+function trimFrom(path, ll) {   // the rest of a path from the point nearest ll onward, starting at ll
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < path.length - 1; i++) { const a = path[i], b = path[i + 1], c = Math.cos(rad(a[0]));
+    const bx = (b[1] - a[1]) * c, by = b[0] - a[0], px = (ll[1] - a[1]) * c, py = ll[0] - a[0], L2 = bx * bx + by * by;
+    const f = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0, dx = px - f * bx, dy = py - f * by, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; bi = i; } }
+  return [ll, ...path.slice(bi + 1)];
+}
 function along(path, f) {   // point and heading at fraction f of the path length
   const seg = []; let tot = 0;
   for (let i = 0; i < path.length - 1; i++) { const d = nmDist(path[i], path[i + 1]); seg.push(d); tot += d; }
@@ -993,10 +1001,15 @@ function drawRoutes() {
     segsE.filter(g => g.kind === "port" && g.stop.act === "AIS fix").forEach(g => {
       L.circleMarker([g.stop.lat, g.stop.lon], { radius: 4, color: "#fff", weight: 1.5, fillColor: "#e9a400", fillOpacity: 1 }).addTo(layers.routes)
         .bindTooltip(`<b>${esc(titleCase(v.name))}</b><br>${esc(g.stop.name)}`, { className: "ptip" }); });
-    segsE.filter(g => g.kind === "sea").forEach(g => {
-      const past = g.t1 && g.t1.getTime() < tNow;
-      if (g.t1 && g.t1.getTime() < histCut()) return;
-      L.polyline(g.path, { color: v.color, weight: sel === null ? 2 : 3, opacity: past ? op * 0.5 : op, dashArray: g.est0 ? "6 6" : null }).addTo(layers.routes)
+    // Route ahead only: legs already sailed are hidden, and the leg under way starts at the ship. Past legs show
+    // only for the selected ship, faded, for the period picked under "Past legs".
+    const st = vesselState(v, tNow), showPast = histDays > 0 && sel === v.id;
+    segsE.filter(g => g.kind === "sea" && g.path && g.path.length > 1).forEach(g => {
+      const t0 = g.t0 ? g.t0.getTime() : null, t1 = g.t1 ? g.t1.getTime() : null;
+      let path = g.path, past = false;
+      if (t1 != null && t1 <= tNow) { if (!showPast || t1 < histCut()) return; past = true; }
+      else if (t0 != null && t0 < tNow && st) path = trimFrom(g.path, st.ll);
+      L.polyline(path, { color: v.color, weight: sel === null ? 2 : 3, opacity: past ? op * 0.4 : op, dashArray: g.est0 && !past ? "6 6" : null }).addTo(layers.routes)
         .on("click", () => select(v.id));
     });
     if (v.region) L.circle([v.region.lat, v.region.lon], { radius: v.region.km * 1000, color: v.color, weight: 1, dashArray: "4 4", fillOpacity: 0.06 }).addTo(layers.routes)
@@ -1093,13 +1106,13 @@ const scaleColor = (sc, v) => { let c = sc[0][1]; for (const [k, col] of sc) if 
 const ramp = sc => `linear-gradient(90deg, ${sc.map(([k, c], i) => `${c} ${Math.round(i / (sc.length - 1) * 100)}%`).join(", ")})`;
 
 /* Voyage history: how far back the planned route legs (solid lines) are drawn. */
-const HIST_OPTS = [[7, "7 days"], [15, "15 days"], [30, "1 month"], [91, "3 months"], [182, "6 months"], [365, "12 months"]];
-let histDays = +LS.get("histDays", 30); if (!HIST_OPTS.some(o => o[0] === histDays)) histDays = 30;
+const HIST_OPTS = [[0, "Off"], [7, "7 days"], [15, "15 days"], [30, "1 month"], [91, "3 months"], [182, "6 months"], [365, "12 months"]];
+let histDays = +LS.get("pastLegs", 0); if (!HIST_OPTS.some(o => o[0] === histDays)) histDays = 0;
 const histCut = () => Date.now() - histDays * DAY;
 function renderHistBar() {
   const bar = document.getElementById("histBar");
-  bar.innerHTML = `<span>History</span>` + HIST_OPTS.map(([d, l]) => `<button data-d="${d}" aria-pressed="${d === histDays}" title="Show route legs from the last ${l}">${l}</button>`).join("");
-  bar.querySelectorAll("button").forEach(b => b.onclick = () => { histDays = +b.dataset.d; LS.set("histDays", histDays); renderHistBar(); drawRoutes(); });
+  bar.innerHTML = `<span title="Past legs show for the selected ship only">Past legs</span>` + HIST_OPTS.map(([d, l]) => `<button data-d="${d}" aria-pressed="${d === histDays}" title="${d ? `Selected ship: show legs sailed in the last ${l}` : "Show only the route ahead"}">${l}</button>`).join("");
+  bar.querySelectorAll("button").forEach(b => b.onclick = () => { histDays = +b.dataset.d; LS.set("pastLegs", histDays); renderHistBar(); drawRoutes(); });
 }
 function renderWxBar() {
   const bar = document.getElementById("wxBar");
