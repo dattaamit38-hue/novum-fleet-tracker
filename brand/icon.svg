@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#ffffff"/>
+  <g transform="translate(36 16) scale(0.86)"><g id="art">
+  <!-- A, with its left leg sweeping down-left like a bow wave -->
+  <path d="M168 40 H236 L300 228 H232 L220 192 H150 L118 268 C92 290 58 300 34 300 C70 262 100 214 124 160 Z M168 140 H206 L188 86 Z" fill="#132f5c" fill-rule="evenodd"/>
+  <!-- D -->
+  <path d="M262 40 H352 C428 40 474 88 474 150 C474 196 450 230 410 244 L362 232 C392 220 404 190 404 152 C404 116 384 96 350 96 H326 V218 L262 206 Z" fill="#132f5c"/>
+  <!-- ship -->
+  <g stroke="#ffffff" stroke-width="5" stroke-linejoin="round">
+    <path d="M228 208 L236 190 H470 L438 238 C364 240 290 232 228 208 Z" fill="#132f5c"/>
+    <path d="M262 190 L272 170 H378 L392 190 Z" fill="#132f5c"/>
+    <path d="M280 170 L288 154 H350 L360 170 Z" fill="#132f5c"/>
+    <path d="M318 154 V134" fill="none"/>
+  </g>
+  <g fill="#ffffff"><rect x="290" y="176" width="9" height="7" rx="1"/><rect x="306" y="176" width="9" height="7" rx="1"/><rect x="322" y="176" width="9" height="7" rx="1"/><rect x="338" y="176" width="9" height="7" rx="1"/><rect x="354" y="176" width="9" height="7" rx="1"/></g>
+  <!-- waves -->
+  <path d="M52 296 C140 236 230 232 300 254 C360 272 420 270 470 246 C432 286 360 300 296 286 C220 270 140 262 52 296 Z" fill="#1f63ad"/>
+  <path d="M86 300 C170 262 246 266 314 284 C372 298 424 292 462 276 C420 312 352 320 300 308 C232 292 164 286 86 300 Z" fill="#35aee6"/>
+</g></g>
+  <text x="256" y="372" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="800" font-size="76" letter-spacing="8" fill="#132f5c">NOVUM</text>
+  <text x="256" y="420" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-weight="700" font-size="22" letter-spacing="3.5" fill="#132f5c">VESSEL TRACKER</text>
+  <path d="M44 413 H112 M400 413 H468" stroke="#132f5c" stroke-width="5"/>
+</svg>
