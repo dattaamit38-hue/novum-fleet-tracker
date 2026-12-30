@@ -933,13 +933,20 @@ function initMap() {
   let vLight = null, vDark = null, vColor = null;
   try { vLight = vec("positron"); vDark = vec("dark"); vColor = vec("liberty"); } catch (e) { vLight = vDark = vColor = null; }
   if (vLight) { bases["Light"] = vLight; bases["Dark"] = vDark; bases["Colour"] = vColor; }
+  VEC_BASES = [vLight, vDark, vColor].filter(Boolean);
+  // Hidden water-only vector map: gives the weather layer a coastline to stop at when an Esri base map is shown.
+  if (L.maplibreGL && window.maplibregl) {
+    const mp = map.createPane("wxmask"); mp.style.opacity = "0"; mp.style.pointerEvents = "none"; mp.style.zIndex = "1";
+    try { MASK_GL = L.maplibreGL({ pane: "wxmask", style: { version: 8, sources: { omt: { type: "vector", url: "https://tiles.openfreemap.org/planet" } },
+      layers: [{ id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": "#000" } }] } }); } catch (e) { MASK_GL = null; }
+  }
   bases["Ocean (Esri)"] = esriOcean; bases["Light grey (Esri)"] = esriGray; bases["Dark grey (Esri)"] = esriDark;
   const ctl = L.control.layers(bases, { "Sea marks (OpenSeaMap)": seamarks }, { position: "topright" }).addTo(map);
   const fallback = () => { const pick = esriOcean;
     Object.values(bases).forEach(l => { if (l !== pick && map.hasLayer(l)) map.removeLayer(l); });
-    if (!map.hasLayer(pick)) pick.addTo(map); };
+    if (!map.hasLayer(pick)) pick.addTo(map); syncMaskLayer(); };
   const savedBase = LS.get("base", "");
-  map.on("baselayerchange", e => { LS.set("base", e.name); MASK.key = ""; if (typeof flowBuild === "function") setTimeout(flowBuild, 0); });
+  map.on("baselayerchange", e => { LS.set("base", e.name); syncMaskLayer(); setTimeout(flowBuild, 0); });
   // default: Colour (OpenFreeMap "liberty"); a base map the viewer picked last time wins
   const esriSaved = bases[savedBase] && savedBase.includes("Esri") ? bases[savedBase] : null;
   const first = esriSaved ? null : (bases[savedBase] || vColor || null);
@@ -953,6 +960,7 @@ function initMap() {
       if (gl) gl.on("error", ev => { if (ev && ev.error && /style/i.test(String(ev.error.message || ""))) fallback(); });
     } catch (e) { fallback(); }
   } else fallback();
+  syncMaskLayer();
   L.control.scale({ imperial: false, position: "bottomright" }).addTo(map);
   layers.routes = L.layerGroup().addTo(map);
   layers.ports = L.layerGroup().addTo(map);
@@ -1125,6 +1133,7 @@ function renderWxBar() {
 function wxInfo(html) { const el = document.getElementById("wxInfo"); el.hidden = !html; el.innerHTML = html || ""; }
 async function applyWxMode() {
   if (!map) return;
+  syncMaskLayer();
   if (wxTile) { map.removeLayer(wxTile); wxTile = null; }
   layers.wx.clearLayers(); wxInfo(""); flowClear();
   if (wxMode === "wind" || wxMode === "waves") return loadWxGrid(true);
@@ -1202,8 +1211,18 @@ function gridFill(vals) {   // land points have no wave data: borrow from neighb
   return cur;
 }
 /* Water mask from the vector base map itself, so the weather colours stop exactly at the coastline you see. */
-const MASK = { key: "", canvas: null, waiting: false };
-function glBase() { let g = null; map.eachLayer(l => { if (!g && l.getMaplibreMap) { try { g = l.getMaplibreMap(); } catch (e) {} } }); return g; }
+const MASK = { key: "", canvas: null, waiting: false, since: 0 };
+let VEC_BASES = [], MASK_GL = null;
+function syncMaskLayer() {   // the hidden water map runs only under an Esri base map with wind or waves on
+  if (!map || !MASK_GL) return;
+  const want = (wxMode === "wind" || wxMode === "waves") && !VEC_BASES.some(l => map.hasLayer(l));
+  try { if (want && !map.hasLayer(MASK_GL)) MASK_GL.addTo(map); else if (!want && map.hasLayer(MASK_GL)) map.removeLayer(MASK_GL); } catch (e) {}
+  MASK.key = ""; MASK.since = 0;
+}
+function glBase() {
+  const l = VEC_BASES.find(b => map.hasLayer(b)) || (MASK_GL && map.hasLayer(MASK_GL) ? MASK_GL : null);
+  if (!l) return null; try { return l.getMaplibreMap(); } catch (e) { return null; }
+}
 function waterMask(W, H) {    // canvas with the base map's water filled; null = no vector base map (draw unmasked); "wait" = tiles loading
   const gl = glBase(); if (!gl) return null;
   const c = map.getCenter(), key = [c.lat.toFixed(4), c.lng.toFixed(4), map.getZoom(), W, H].join();
@@ -1213,9 +1232,12 @@ function waterMask(W, H) {    // canvas with the base map's water filled; null =
   if (!ids.length) return null;
   const gc = gl.getCenter(), synced = Math.abs(gc.lat - c.lat) < 0.01 && Math.abs(((gc.lng - c.lng + 540) % 360) - 180) < 0.01;
   if (!synced || !gl.loaded() || !gl.areTilesLoaded()) {
+    if (!MASK.since) { MASK.since = Date.now(); setTimeout(flowBuild, 8500); }
+    if (Date.now() - MASK.since > 8000) return null;     // the water map isn't loading: draw without the coastline cut
     if (!MASK.waiting) { MASK.waiting = true; gl.once("idle", () => { MASK.waiting = false; flowBuild(); }); }
     return "wait";
   }
+  MASK.since = 0;
   const feats = gl.queryRenderedFeatures({ layers: ids });
   const cv = MASK.canvas && MASK.canvas.width === W && MASK.canvas.height === H ? MASK.canvas : Object.assign(document.createElement("canvas"), { width: W, height: H });
   const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
