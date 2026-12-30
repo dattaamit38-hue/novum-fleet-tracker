@@ -1001,13 +1001,16 @@ function drawRoutes() {
     segsE.filter(g => g.kind === "port" && g.stop.act === "AIS fix").forEach(g => {
       L.circleMarker([g.stop.lat, g.stop.lon], { radius: 4, color: "#fff", weight: 1.5, fillColor: "#e9a400", fillOpacity: 1 }).addTo(layers.routes)
         .bindTooltip(`<b>${esc(titleCase(v.name))}</b><br>${esc(g.stop.name)}`, { className: "ptip" }); });
-    // Route ahead only: legs already sailed are hidden, and the leg under way starts at the ship. Past legs show
+    // Route ahead, plus the last two legs sailed (faded); the leg under way starts at the ship. Older legs show
     // only for the selected ship, faded, for the period picked under "Past legs".
+    // The last two legs sailed always show, faded, so the current voyage reads as one line.
     const st = vesselState(v, tNow), showPast = histDays > 0 && sel === v.id;
-    segsE.filter(g => g.kind === "sea" && g.path && g.path.length > 1).forEach(g => {
+    const seaLegs = segsE.filter(g => g.kind === "sea" && g.path && g.path.length > 1);
+    const sailed = seaLegs.filter(g => g.t1 && g.t1.getTime() <= tNow), keep = new Set(sailed.slice(-2));
+    seaLegs.forEach(g => {
       const t0 = g.t0 ? g.t0.getTime() : null, t1 = g.t1 ? g.t1.getTime() : null;
       let path = g.path, past = false;
-      if (t1 != null && t1 <= tNow) { if (!showPast || t1 < histCut()) return; past = true; }
+      if (t1 != null && t1 <= tNow) { if (!keep.has(g) && (!showPast || t1 < histCut())) return; past = true; }
       else if (t0 != null && t0 < tNow && st) path = trimFrom(g.path, st.ll);
       L.polyline(path, { color: v.color, weight: sel === null ? 2 : 3, opacity: past ? op * 0.4 : op, dashArray: g.est0 && !past ? "6 6" : null }).addTo(layers.routes)
         .on("click", () => select(v.id));
