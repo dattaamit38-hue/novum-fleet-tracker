@@ -939,7 +939,7 @@ function initMap() {
     Object.values(bases).forEach(l => { if (l !== pick && map.hasLayer(l)) map.removeLayer(l); });
     if (!map.hasLayer(pick)) pick.addTo(map); };
   const savedBase = LS.get("base", "");
-  map.on("baselayerchange", e => LS.set("base", e.name));
+  map.on("baselayerchange", e => { LS.set("base", e.name); MASK.key = ""; if (typeof flowBuild === "function") setTimeout(flowBuild, 0); });
   // default: Colour (OpenFreeMap "liberty"); a base map the viewer picked last time wins
   const esriSaved = bases[savedBase] && savedBase.includes("Esri") ? bases[savedBase] : null;
   const first = esriSaved ? null : (bases[savedBase] || vColor || null);
@@ -1188,6 +1188,46 @@ function gridSample(t) {   // values at every grid point for time t: {mag, u, v}
     const a = vec(i), b = vec(i + 1), u = a[0] + (b[0] - a[0]) * f, v = a[1] + (b[1] - a[1]) * f;
     return { mag: m0[i] + (m0[i + 1] - m0[i]) * f, u, v }; });
 }
+function gridFill(vals) {   // land points have no wave data: borrow from neighbouring sea points so colour reaches the coast
+  const G = wxGrid; let cur = vals;
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false; const next = cur.slice();
+    for (let y = 0; y < G.ny; y++) for (let x = 0; x < G.nx; x++) { const k = y * G.nx + x; if (cur[k]) continue;
+      let m = 0, u = 0, v = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy;
+        if ((dx || dy) && xx >= 0 && yy >= 0 && xx < G.nx && yy < G.ny) { const q = cur[yy * G.nx + xx]; if (q) { m += q.mag; u += q.u; v += q.v; n++; } } }
+      if (n) { next[k] = { mag: m / n, u: u / n, v: v / n }; changed = true; } }
+    cur = next; if (!changed) break;
+  }
+  return cur;
+}
+/* Water mask from the vector base map itself, so the weather colours stop exactly at the coastline you see. */
+const MASK = { key: "", canvas: null, waiting: false };
+function glBase() { let g = null; map.eachLayer(l => { if (!g && l.getMaplibreMap) { try { g = l.getMaplibreMap(); } catch (e) {} } }); return g; }
+function waterMask(W, H) {    // canvas with the base map's water filled; null = no vector base map (draw unmasked); "wait" = tiles loading
+  const gl = glBase(); if (!gl) return null;
+  const c = map.getCenter(), key = [c.lat.toFixed(4), c.lng.toFixed(4), map.getZoom(), W, H].join();
+  if (MASK.key === key && MASK.canvas) return MASK.canvas;
+  let ids = [];
+  try { ids = gl.getStyle().layers.filter(l => l.type === "fill" && l["source-layer"] === "water").map(l => l.id); } catch (e) { return null; }
+  if (!ids.length) return null;
+  const gc = gl.getCenter(), synced = Math.abs(gc.lat - c.lat) < 0.01 && Math.abs(((gc.lng - c.lng + 540) % 360) - 180) < 0.01;
+  if (!synced || !gl.loaded() || !gl.areTilesLoaded()) {
+    if (!MASK.waiting) { MASK.waiting = true; gl.once("idle", () => { MASK.waiting = false; flowBuild(); }); }
+    return "wait";
+  }
+  const feats = gl.queryRenderedFeatures({ layers: ids });
+  const cv = MASK.canvas && MASK.canvas.width === W && MASK.canvas.height === H ? MASK.canvas : Object.assign(document.createElement("canvas"), { width: W, height: H });
+  const ctx = cv.getContext("2d"); ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+  feats.forEach(f => { const g = f.geometry; if (!g) return;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    polys.forEach(rings => { if (!rings.length || !rings[0].length) return;
+      const shift = Math.round((c.lng - rings[0][0][0]) / 360) * 360;
+      ctx.beginPath();
+      rings.forEach(r => r.forEach((q, i) => { const p = map.latLngToContainerPoint([q[1], q[0] + shift]); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }));
+      ctx.fill("evenodd"); ctx.stroke(); }); });
+  MASK.canvas = cv; MASK.key = key; return cv;
+}
 function gridAt(vals, lat, lng) {   // bilinear interpolation inside the grid
   const G = wxGrid, fx = (lng - G.w) / (G.e - G.w) * (G.nx - 1), fy = (lat - G.s) / (G.n - G.s) * (G.ny - 1);
   if (fx < 0 || fy < 0 || fx > G.nx - 1 || fy > G.ny - 1) return null;
@@ -1203,7 +1243,9 @@ function flowBuild() {   // rebuild the pixel field and heat map for the current
   const size = map.getSize(), W = size.x, H = size.y, C = FLOW.cell;
   const tl = map.containerPointToLayerPoint([0, 0]);
   [FLOW.heat, FLOW.part].forEach(c => { L.DomUtil.setPosition(c, tl); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } });
-  const vals = gridSample(tNow);
+  const raw = gridSample(tNow), vals = raw && wxMode === "waves" ? gridFill(raw) : raw;
+  const mask = waterMask(W, H);
+  if (mask === "wait") { FLOW.heat.getContext("2d").clearRect(0, 0, W, H); FLOW.field = null; return; }
   if (!vals) { flowClear(); wxInfo(`No ${wxMode === "wind" ? "wind" : "wave"} forecast for this date. Forecasts reach ${wxMode === "wind" ? 16 : 8} days ahead.`); return; }
   const cw = Math.ceil(W / C), ch = Math.ceil(H / C), fu = new Float32Array(cw * ch), fv = new Float32Array(cw * ch), ok = new Uint8Array(cw * ch);
   const small = document.createElement("canvas"); small.width = cw; small.height = ch;
@@ -1218,6 +1260,17 @@ function flowBuild() {   // rebuild the pixel field and heat map for the current
   }
   sctx.putImageData(img, 0, 0);
   const hctx = FLOW.heat.getContext("2d"); hctx.clearRect(0, 0, W, H); hctx.imageSmoothingEnabled = true; hctx.drawImage(small, 0, 0, cw * C, ch * C);
+  if (mask) {   // keep colour and particles on water only
+    hctx.globalCompositeOperation = "destination-in"; hctx.drawImage(mask, 0, 0); hctx.globalCompositeOperation = "source-over";
+    // thin coastline on the land side, so the coloured sea reads clearly against the land
+    const edge = document.createElement("canvas"); edge.width = W; edge.height = H; const ex = edge.getContext("2d");
+    [[-2, 0], [2, 0], [0, -2], [0, 2], [-1.5, -1.5], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5]].forEach(([dx, dy]) => ex.drawImage(mask, dx, dy));
+    ex.globalCompositeOperation = "destination-out"; ex.drawImage(mask, 0, 0);
+    ex.globalCompositeOperation = "source-in"; ex.fillStyle = "rgba(20,24,30,0.9)"; ex.fillRect(0, 0, W, H);
+    hctx.drawImage(edge, 0, 0);
+    const mc = document.createElement("canvas"); mc.width = cw; mc.height = ch; const mx = mc.getContext("2d"); mx.drawImage(mask, 0, 0, cw, ch);
+    const md = mx.getImageData(0, 0, cw, ch).data; for (let k = 0; k < cw * ch; k++) if (md[k * 4 + 3] < 100) ok[k] = 0;
+  }
   FLOW.field = { cw, ch, fu, fv, ok, W, H, vals };
   const want = Math.min(4000, Math.round(W * H / (isWind ? 260 : 420)));
   if (FLOW.parts.length !== want) FLOW.parts = Array.from({ length: want }, () => ({ x: Math.random() * W, y: Math.random() * H, a: Math.random() * 80 | 0 }));
