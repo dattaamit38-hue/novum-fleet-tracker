@@ -1,0 +1,37 @@
+{
+ "updated": "2027-01-02T10:56:04Z",
+ "status": "connection problem: gaierror",
+ "positions_this_run": 0,
+ "listen_seconds": 1500,
+ "feed_check_houston_15s": "failed: gaierror(-5, 'No address associated with hostname')",
+ "ships": {
+  "HIGH CHALLENGE": {
+   "mmsi": "636017622",
+   "lat": 41.098481666666665,
+   "lon": 2.5284566666666666,
+   "sog": 12,
+   "cog": 122.3,
+   "hdg": 121,
+   "nav": "Under way using engine",
+   "time": "2026-12-23T07:54:50Z",
+   "dest": "BARCELONA",
+   "draught": 10.1,
+   "imo": 9740586,
+   "eta": "13 Dec 21:00 UTC"
+  },
+  "ASOPOS": {
+   "mmsi": "636012767",
+   "lat": 40.487899999999996,
+   "lon": -73.70251666666667,
+   "sog": 5,
+   "cog": 226,
+   "hdg": 222,
+   "nav": "Under way using engine",
+   "time": "2026-12-23T07:53:15Z",
+   "dest": "PRGUY - USNYC",
+   "draught": 7.6,
+   "imo": 9309253,
+   "eta": "14 Dec 00:01 UTC"
+  }
+ }
+}
